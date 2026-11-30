@@ -3613,7 +3613,9 @@ function estQty(l) {
 const r2 = n => Math.round(n * 100) / 100;
 function estTotals(E) {
   let sub = 0, w = 0; E.lines.forEach(l => { l.qty = Math.round(estQty(l) * 1000) / 1000; l.amount = r2(l.qty * (+l.rate || 0)); l.wastage_amt = r2(l.amount * (+l.wastage || 0) / 100); sub += l.amount; w += l.wastage_amt; });
-  const m = r2((sub + w) * (+E.margin_pct || 0) / 100); return { sub: r2(sub), w: r2(w), m, total: r2(sub + w + m) };
+  const m = r2((sub + w) * (+E.margin_pct || 0) / 100), total = r2(sub + w + m), mk = r2(total * (+E.markup_pct || 0) / 100);
+  E.lines.forEach(l => { l.client_amt = r2((l.amount + l.wastage_amt) * (1 + (+E.margin_pct || 0) / 100) * (1 + (+E.markup_pct || 0) / 100)); });
+  return { sub: r2(sub), w: r2(w), m, total, mk, client: r2(total + mk) };
 }
 
 routes.estimates = async () => {
@@ -3621,9 +3623,9 @@ routes.estimates = async () => {
   const d = await api('est_list'); renderNav('estimates');
   view().innerHTML = `<div class="head"><div><h1>Stall cost estimator</h1><p>Tentative cost of a stall from the company rate card — sizes in any unit, wastage and vendor margin included.</p></div>
     <div class="row">${asAdmin('estimates') ? '<a class="btn ghost" href="#ratecard">Rate card</a>' : ''}<a class="btn" href="#estimate-0">+ New estimate</a></div></div>
-   <div class="panel">${d.rows.length ? `<div class="tw"><table><tr><th>Estimate</th><th>Client / order</th><th class="r">Stall</th><th class="r">Tentative cost</th><th class="r">Per sq m</th><th>By</th><th>Updated</th></tr>
+   <div class="panel">${d.rows.length ? `<div class="tw"><table><tr><th>Estimate</th><th>Client / order</th><th class="r">Stall</th><th class="r">Vendor cost</th><th class="r">Client price</th><th class="r">Zest profit</th><th>By</th><th>Updated</th></tr>
     ${d.rows.map(r => `<tr class="clk" data-href="#estimate-${r.id}"><td><a href="#estimate-${r.id}"><b>${esc(r.title)}</b></a></td><td>${esc(r.company || '—')}${r.expo ? `<div class="sub">${esc(r.expo)}</div>` : ''}</td>
-      <td class="r num">${r.area_sqm ? (+r.area_sqm) + ' sq m' : '—'}</td><td class="r num"><b>${inr(r.total)}</b><div class="sub">incl. ${+r.margin_pct}% margin</div></td><td class="r num">${+r.area_sqm ? inr(Math.round(r.total / r.area_sqm)) : '—'}</td>
+      <td class="r num">${r.area_sqm ? (+r.area_sqm) + ' sq m' : '—'}</td><td class="r num">${inr(r.total)}<div class="sub">incl. ${+r.margin_pct}% vendor margin</div></td><td class="r num"><b>${inr(+r.client_total || r.total)}</b><div class="sub">${+r.markup_pct}% markup${+r.area_sqm ? ' · ' + inr(Math.round((+r.client_total || r.total) / r.area_sqm)) + '/sq m' : ''}</div></td><td class="r num">${inr((+r.client_total || r.total) - r.total)}</td>
       <td>${esc(r.by)}</td><td class="num">${fd(r.updated_at || r.created_at)}</td></tr>`).join('')}</table></div>` : '<p class="sub" style="margin:0">No estimates yet. Press “+ New estimate”.</p>'}</div>`;
 };
 
@@ -3633,7 +3635,8 @@ routes.estimate = async ({ id }) => {
   let E;
   if (C.estKeep) { E = C.estKeep; C.estKeep = null; }
   else if (+id) E = (await api('est_get', { id })).estimate;
-  else E = { id: 0, title: '', client_id: '', project_id: '', area_sqm: '', margin_pct: M.cfg.margin, notes: '', lines: [] };
+  else E = { id: 0, title: '', client_id: '', project_id: '', area_sqm: '', margin_pct: M.cfg.margin, markup_pct: M.cfg.markup, notes: '', lines: [] };
+  if (E.markup_pct === undefined || E.markup_pct === null) E.markup_pct = M.cfg.markup;
   E.lines = (E.lines || []).map(l => ({ ...l })); C.est = E;
   const unset = M.items.filter(i => !(+i.rate)).length;
   const cats = [...new Set(M.items.map(i => i.category || 'Other'))];
@@ -3650,9 +3653,10 @@ routes.estimate = async ({ id }) => {
     <label class="f">Order<select id="est-order"></select></label>
     <label class="f">Stall size (sq m)<input id="est-area" type="number" step="any" value="${esc(E.area_sqm ?? '')}"></label>
     <label class="f">Vendor margin %<input id="est-margin" type="number" step="any" value="${esc(E.margin_pct)}"></label>
+    <label class="f">Zest markup %<input id="est-markup" type="number" step="any" value="${esc(E.markup_pct)}"></label>
     <label class="f">Notes<input id="est-notes" value="${esc(E.notes || '')}" placeholder="design ref, special items…"></label></div></div>
    <div class="panel"><h2>Items</h2>
-    <div class="tw"><table id="est-tbl"><tr><th style="min-width:230px">Item</th><th>Size</th><th class="r">Count</th><th class="r">Quantity</th><th class="r">Rate</th><th class="r">Wastage</th><th class="r">Amount</th><th></th></tr>
+    <div class="tw"><table id="est-tbl"><tr><th style="min-width:230px">Item</th><th>Size</th><th class="r">Count</th><th class="r">Quantity</th><th class="r">Rate</th><th class="r">Wastage</th><th class="r">Vendor cost</th><th class="r">Client price</th><th></th></tr>
     ${E.lines.map((l, i) => { const b = estBasis(l.unit), cust = !l.item_id && !l._pick;
       return `<tr data-ei="${i}"><td><select data-ef="item">${itemOpts(cust ? 'custom' : l._pick ? '' : l.item_id)}</select>${cust ? `<input data-ef="name" value="${esc(l.name)}" placeholder="Item name" style="margin-top:4px">
           <select data-ef="unit" style="margin-top:4px">${Object.entries(M.units).map(([k, v]) => `<option value="${k}" ${k === l.unit ? 'selected' : ''}>${v}</option>`).join('')}</select>` : ''}
@@ -3663,7 +3667,7 @@ routes.estimate = async ({ id }) => {
         <td class="r num" data-eo="qty"></td>
         <td class="r">${asAdmin('estimates') || cust ? `<input data-ef="rate" type="number" step="any" min="0" value="${esc(l.rate)}" style="width:90px;text-align:right">` : `<span class="num">${inr2(l.rate)}</span>`}<div class="sub">${esc(M.units[l.unit] || '')}</div></td>
         <td class="r"><input data-ef="wastage" type="number" step="any" min="0" max="100" value="${esc(l.wastage)}" style="width:56px;text-align:right">%</td>
-        <td class="r num" data-eo="amt"></td><td><button class="btn link sm" data-est="del:${i}" title="Remove">✕</button></td></tr>`; }).join('')}</table></div>
+        <td class="r num" data-eo="amt"></td><td class="r num" data-eo="cli"></td><td><button class="btn link sm" data-est="del:${i}" title="Remove">✕</button></td></tr>`; }).join('')}</table></div>
     <div class="row" style="margin-top:10px"><button class="btn ghost" data-est="add">+ Add item</button>${E.lines.length ? '' : '<button class="btn ghost" data-est="starter">+ Typical stall items</button>'}</div></div>
    <div class="panel" id="est-sum"></div>
    <div class="row" style="margin-bottom:30px"><button class="btn" data-est="save">Save estimate</button><button class="btn ghost" data-est="print">Print</button>${+id && (asAdmin('estimates') || +E.created_by === +B.me.id) ? '<button class="btn link" data-est="delete">Delete</button>' : ''}</div>`;
@@ -3678,15 +3682,22 @@ function estDraw() {   // live sums without redrawing the inputs
   const E = C.est, t = estTotals(E), fq = v => (+v).toLocaleString('en-IN', { maximumFractionDigits: 2 });
   document.querySelectorAll('#est-tbl tr[data-ei]').forEach(tr => { const l = E.lines[+tr.dataset.ei]; if (!l) return;
     tr.querySelector('[data-eo=qty]').innerHTML = `${fq(l.qty)} <span class="sub">${EST_UNIT_SHORT[l.unit] || ''}</span>`;
-    tr.querySelector('[data-eo=amt]').innerHTML = `<b>${inr2(l.amount)}</b>${l.wastage_amt ? `<div class="sub">+ ${inr2(l.wastage_amt)} wastage</div>` : ''}`; });
+    tr.querySelector('[data-eo=amt]').innerHTML = `<b>${inr2(l.amount)}</b>${l.wastage_amt ? `<div class="sub">+ ${inr2(l.wastage_amt)} wastage</div>` : ''}`;
+    tr.querySelector('[data-eo=cli]').innerHTML = `<b style="color:#166534">${inr2(l.client_amt)}</b><div class="sub">incl. margins</div>`; });
   const a = +E.area_sqm;
-  $('#est-sum').innerHTML = `<h2>Tentative cost</h2><div class="tw"><table style="max-width:560px">
-    <tr><td>Items (material, labour, finish)</td><td class="r num">${inr2(t.sub)}</td></tr>
-    <tr><td>+ Wastage</td><td class="r num">${inr2(t.w)}</td></tr>
-    <tr><td>+ Vendor margin (${+E.margin_pct || 0}%)</td><td class="r num">${inr2(t.m)}</td></tr>
-    <tr style="font-size:17px"><td><b>Tentative cost</b> <span class="sub">(before GST)</span></td><td class="r num"><b>${inr2(t.total)}</b></td></tr>
-    ${a ? `<tr><td>Per sq m of stall (${a} sq m)</td><td class="r num">${inr2(r2(t.total / a))}</td></tr>` : ''}
-    <tr><td class="sub">With 18% GST</td><td class="r num sub">${inr2(r2(t.total * 1.18))}</td></tr></table></div>
+  const prof = t.mk, pct = t.client ? Math.round(prof / t.client * 1000) / 10 : 0, per = v => a ? `<div class="sub">${inr2(r2(v / a))} per sq m</div>` : '';
+  $('#est-sum').innerHTML = `<h2>Cost vs client price</h2>
+   <div class="grid g3" style="gap:14px">
+    <div class="panel" style="margin:0;border-top:4px solid #1e3a8a"><div class="sub" style="font-weight:700;letter-spacing:.06em">VENDOR COST</div>
+     <table style="margin-top:6px"><tr><td>Items (material, labour, finish)</td><td class="r num">${inr2(t.sub)}</td></tr><tr><td>+ Wastage</td><td class="r num">${inr2(t.w)}</td></tr>
+      <tr><td>+ Vendor margin (${+E.margin_pct || 0}%)</td><td class="r num">${inr2(t.m)}</td></tr><tr style="font-size:16px"><td><b>Vendor cost</b></td><td class="r num"><b>${inr2(t.total)}</b>${per(t.total)}</td></tr></table></div>
+    <div class="panel" style="margin:0;border-top:4px solid #166534"><div class="sub" style="font-weight:700;letter-spacing:.06em">PRICE TO CLIENT</div>
+     <table style="margin-top:6px"><tr><td>Vendor cost</td><td class="r num">${inr2(t.total)}</td></tr><tr><td>+ Zest markup (${+E.markup_pct || 0}%)</td><td class="r num">${inr2(t.mk)}</td></tr>
+      <tr style="font-size:16px"><td><b>Client price</b> <span class="sub">before GST</span></td><td class="r num"><b style="color:#166534">${inr2(t.client)}</b>${per(t.client)}</td></tr>
+      <tr><td class="sub">With 18% GST</td><td class="r num sub">${inr2(r2(t.client * 1.18))}</td></tr></table></div>
+    <div class="panel" style="margin:0;border-top:4px solid #e0a800"><div class="sub" style="font-weight:700;letter-spacing:.06em">ZEST PROFIT</div>
+     <div style="font-size:26px;font-weight:800;margin-top:10px">${inr2(prof)}</div><div class="sub">${pct}% of the client price${a ? ' · ' + inr2(r2(prof / a)) + ' per sq m' : ''}</div>
+     <p class="sub" style="margin-bottom:0">Client price − vendor cost. Change “Zest markup %” above to see how the price and profit move.</p></div></div>
    <p class="sub" style="margin-bottom:0">A planning figure from the rate card — actual vendor quotes can vary a little.</p>`;
 }
 function estNewLine(it) { return it ? { item_id: +it.id, name: it.name, unit: it.unit, rate: +it.rate, wastage: +it.wastage, l: '', lu: 'ft', h: '', hu: 'ft', count: 1, note: '' } : { item_id: null, name: '', unit: 'sqft', rate: 0, wastage: 0, l: '', lu: 'ft', h: '', hu: 'ft', count: 1, note: '' }; }
@@ -3695,6 +3706,7 @@ function estRedraw() { const y = window.scrollY; C.est.title = $('#est-title').v
 document.addEventListener('input', e => {
   const t = e.target, tr = t.closest('#est-tbl tr[data-ei]'), E = C.est; if (!E) return;
   if (t.id === 'est-margin') { E.margin_pct = t.value; return estDraw(); }
+  if (t.id === 'est-markup') { E.markup_pct = t.value; return estDraw(); }
   if (t.id === 'est-area') { E.area_sqm = t.value; return estDraw(); }
   if (!tr || !t.dataset.ef || ['item', 'unit', 'lu', 'hu'].includes(t.dataset.ef)) return;
   const l = E.lines[+tr.dataset.ei], k = t.dataset.ef;
@@ -3724,7 +3736,7 @@ document.addEventListener('click', async e => {
   if (m === 'print') return window.print();
   if (m === 'delete') { if (!confirm('Delete this estimate?')) return; await act(() => api('est_del', { id: E.id }), 'Deleted'); location.hash = '#estimates'; return; }
   if (m === 'save') {
-    const body = { id: E.id || undefined, title: $('#est-title').value, client_id: $('#est-client').value, project_id: $('#est-order').value, area_sqm: $('#est-area').value, margin_pct: $('#est-margin').value, notes: $('#est-notes').value,
+    const body = { id: E.id || undefined, title: $('#est-title').value, client_id: $('#est-client').value, project_id: $('#est-order').value, area_sqm: $('#est-area').value, margin_pct: $('#est-margin').value, markup_pct: $('#est-markup').value, notes: $('#est-notes').value,
       lines: E.lines.filter(l => l.name).map(l => ({ item_id: l.item_id, name: l.name, unit: l.unit, rate: l.rate, wastage: l.wastage, l: l.l, lu: l.lu, h: l.h, hu: l.hu, count: l.count, note: l.note })) };
     const r = await act(() => api('est_save', body), 'Estimate saved').catch(() => null); if (!r) return;
     if (!E.id) location.hash = '#estimate-' + r.id; else refresh();
@@ -3738,7 +3750,7 @@ routes.ratecard = async () => {
   view().innerHTML = `<div class="head"><div><h1>Rate card</h1><p>Your rate for each stall component — material, labour and finish included. Sales and production estimates use these. Change any rate when market prices move.</p></div>
     <div class="row"><a class="btn ghost" href="#estimates">← Estimates</a></div></div>
    ${unset ? `<div class="alert warn"><b>${unset} item${unset > 1 ? 's' : ''} still at ₹0</b><span class="m">Fill the rates below, or untick “Use” for items you don’t need.</span></div>` : ''}
-   <form class="panel" id="rc-form"><div class="row" style="gap:14px;align-items:end;flex-wrap:wrap"><label class="f" style="max-width:220px">Default vendor margin %<input name="margin" type="number" step="any" value="${esc(M.cfg.margin)}"></label>
+   <form class="panel" id="rc-form"><div class="row" style="gap:14px;align-items:end;flex-wrap:wrap"><label class="f" style="max-width:220px">Default vendor margin %<input name="margin" type="number" step="any" value="${esc(M.cfg.margin)}"></label><label class="f" style="max-width:220px">Default Zest markup %<input name="markup" type="number" step="any" value="${esc(M.cfg.markup)}"></label>
      <p class="sub" style="margin:0 0 8px">Wastage is added per item (industry practice: boards & laminate ~10%, flooring 10–12%, prints 5%, hired items 0%).</p></div>
     <div class="tw" style="margin-top:10px"><table id="rc-tbl"><tr><th>Use</th><th>Category</th><th style="min-width:260px">Component</th><th>Rate is</th><th class="r">Rate ₹</th><th class="r">Wastage %</th><th>Note</th></tr>
     ${M.items.map(i => rcRow(i, M)).join('')}</table></div>
@@ -3746,7 +3758,7 @@ routes.ratecard = async () => {
   $('#rc-add').onclick = () => $('#rc-tbl').insertAdjacentHTML('beforeend', rcRow({ id: '', category: '', name: '', unit: 'sqft', rate: '', wastage: 10, note: '', active: 1 }, M));
   $('#rc-form').onsubmit = async e => { e.preventDefault();
     const items = [...document.querySelectorAll('#rc-tbl tr[data-rc]')].map(tr => { const g = k => tr.querySelector(`[name=${k}]`); return { id: tr.dataset.rc, active: g('active').checked ? 1 : 0, category: g('category').value, name: g('name').value, unit: g('unit').value, rate: g('rate').value, wastage: g('wastage').value, note: g('note').value }; });
-    if (await act(() => api('est_rates_save', { items, margin: e.target.margin.value }), 'Rate card saved').catch(() => null)) refresh(); };
+    if (await act(() => api('est_rates_save', { items, margin: e.target.margin.value, markup: e.target.markup.value }), 'Rate card saved').catch(() => null)) refresh(); };
 };
 function rcRow(i, M) {
   return `<tr data-rc="${i.id}"><td><input type="checkbox" name="active" ${+i.active ? 'checked' : ''}></td><td><input name="category" value="${esc(i.category || '')}" style="width:140px"></td><td><input name="name" value="${esc(i.name)}" placeholder="e.g. Back wall"></td>

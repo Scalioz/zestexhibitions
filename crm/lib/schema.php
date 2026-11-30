@@ -287,6 +287,11 @@ function migrate() {
     }
     set_setting('schema_v', 37);
   }
+  if ($v < 38) {   // estimator: Zest's own markup on top of the vendor cost → price to the client
+    foreach (['markup_pct DECIMAL(5,2) NOT NULL DEFAULT 0', 'markup_amt DECIMAL(14,2) NOT NULL DEFAULT 0', 'client_total DECIMAL(14,2) NOT NULL DEFAULT 0'] as $col) { try { db()->exec('ALTER TABLE ' . T('estimates') . ' ADD COLUMN ' . $col); } catch (PDOException $e) {} }
+    db()->exec('UPDATE ' . T('estimates') . ' SET client_total = total WHERE client_total = 0');
+    set_setting('schema_v', 38);
+  }
 }
 function create_cards_tables() {   // business cards read from photos (and contacts added by hand)
   $sqlite = (cfg()['driver'] ?? 'mysql') === 'sqlite';

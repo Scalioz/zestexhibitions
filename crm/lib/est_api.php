@@ -8,7 +8,7 @@ const EST_LEN = ['ft' => 0.3048, 'in' => 0.0254, 'm' => 1.0, 'cm' => 0.01, 'mm' 
 
 function est_can() { global $ADMIN, $MODS; return $ADMIN || array_intersect(['records', 'ops'], $MODS); }
 function est_need() { if (!est_can()) fail('Only sales, production and admin use the cost estimator.', 403); }
-function est_cfg() { return array_replace(['margin' => 15], (array) setting('est_cfg', [])); }
+function est_cfg() { return array_replace(['margin' => 15, 'markup' => 25], (array) setting('est_cfg', [])); }
 function est_m($v, $u) { return max(0, (float) $v) * (EST_LEN[$u] ?? 1); }
 // quantity of one line in the rate's own unit
 function est_qty($l, $unit) {
@@ -19,7 +19,7 @@ function est_qty($l, $unit) {
   return $n;
 }
 // recompute an estimate on the server (never trust the browser's sums)
-function est_calc($lines, $margin) {
+function est_calc($lines, $margin, $markup = 0) {
   $out = []; $sub = 0; $wst = 0;
   foreach ($lines as $l) {
     $unit = isset(EST_UNITS[$l['unit'] ?? '']) ? $l['unit'] : 'nos';
@@ -31,7 +31,9 @@ function est_calc($lines, $margin) {
     $sub += $base; $wst += $wa;
   }
   $margin = min(100, max(0, (float) $margin)); $ma = round(($sub + $wst) * $margin / 100, 2);
-  return ['lines' => $out, 'subtotal' => round($sub, 2), 'wastage_amt' => round($wst, 2), 'margin_pct' => $margin, 'margin_amt' => $ma, 'total' => round($sub + $wst + $ma, 2)];
+  $tot = round($sub + $wst + $ma, 2); $markup = min(500, max(0, (float) $markup)); $mk = round($tot * $markup / 100, 2);
+  foreach ($out as &$l) $l['client_amt'] = round(($l['amount'] + $l['wastage_amt']) * (1 + $margin / 100) * (1 + $markup / 100), 2); unset($l);
+  return ['lines' => $out, 'subtotal' => round($sub, 2), 'wastage_amt' => round($wst, 2), 'margin_pct' => $margin, 'margin_amt' => $ma, 'total' => $tot, 'markup_pct' => $markup, 'markup_amt' => $mk, 'client_total' => round($tot + $mk, 2)];
 }
 function est_row($id) {
   global $ADMIN, $MID, $MODS;
@@ -56,7 +58,7 @@ case 'est_list':
   est_need();
   $w = ''; $p = [];
   if (!$ADMIN && !in_array('ops', $MODS, true)) { $w = ' WHERE e.created_by = ? OR c.owner_id = ?'; $p = [$MID, $MID]; }
-  $rows = all('SELECT e.id, e.title, e.client_id, e.project_id, e.area_sqm, e.total, e.margin_pct, e.created_by, e.created_at, e.updated_at, c.company, p.expo FROM ' . T('estimates') . ' e LEFT JOIN ' . T('clients') . ' c ON c.id = e.client_id LEFT JOIN ' . T('projects') . ' p ON p.id = e.project_id' . $w . ' ORDER BY COALESCE(e.updated_at, e.created_at) DESC LIMIT 500', $p);
+  $rows = all('SELECT e.id, e.title, e.client_id, e.project_id, e.area_sqm, e.total, e.margin_pct, e.markup_pct, e.client_total, e.created_by, e.created_at, e.updated_at, c.company, p.expo FROM ' . T('estimates') . ' e LEFT JOIN ' . T('clients') . ' c ON c.id = e.client_id LEFT JOIN ' . T('projects') . ' p ON p.id = e.project_id' . $w . ' ORDER BY COALESCE(e.updated_at, e.created_at) DESC LIMIT 500', $p);
   $um = users_map(); foreach ($rows as &$r) $r['by'] = $um[$r['created_by']] ?? ''; unset($r);
   out(['rows' => $rows]);
 
@@ -73,9 +75,9 @@ case 'est_save':
   $cid = (int) ($in['client_id'] ?? 0) ?: null; $pid = (int) ($in['project_id'] ?? 0) ?: null;
   if ($cid && !$ADMIN && !in_array('ops', $MODS, true) && (int) val('SELECT owner_id FROM ' . T('clients') . ' WHERE id = ?', [$cid]) !== $MID) fail('Pick one of your own clients.');
   if ($pid && (int) val('SELECT client_id FROM ' . T('projects') . ' WHERE id = ?', [$pid]) !== (int) $cid) $pid = null;
-  $c = est_calc($lines, $in['margin_pct'] ?? est_cfg()['margin']);
+  $c = est_calc($lines, $in['margin_pct'] ?? est_cfg()['margin'], $in['markup_pct'] ?? est_cfg()['markup']);
   $row = ['title' => $title, 'client_id' => $cid, 'project_id' => $pid, 'area_sqm' => is_numeric($in['area_sqm'] ?? '') ? round((float) $in['area_sqm'], 2) : null, 'lines_json' => json_encode($c['lines']),
-    'margin_pct' => $c['margin_pct'], 'subtotal' => $c['subtotal'], 'wastage_amt' => $c['wastage_amt'], 'margin_amt' => $c['margin_amt'], 'total' => $c['total'], 'notes' => s($in['notes'] ?? null, 2000), 'updated_by' => $MID, 'updated_at' => now()];
+    'margin_pct' => $c['margin_pct'], 'subtotal' => $c['subtotal'], 'wastage_amt' => $c['wastage_amt'], 'margin_amt' => $c['margin_amt'], 'total' => $c['total'], 'markup_pct' => $c['markup_pct'], 'markup_amt' => $c['markup_amt'], 'client_total' => $c['client_total'], 'notes' => s($in['notes'] ?? null, 2000), 'updated_by' => $MID, 'updated_at' => now()];
   if (!empty($in['id'])) { est_row($in['id']); upd('estimates', (int) $in['id'], $row); $id = (int) $in['id']; }
   else $id = ins('estimates', $row + ['created_by' => $MID, 'created_at' => now()]);
   out(['id' => $id] + $c);
@@ -98,7 +100,7 @@ case 'est_rates_save':   // admin: the whole rate card + default vendor margin i
   }
   // items removed from the list are only hidden, so old estimates still read fine
   if ($keep) q('UPDATE ' . T('est_items') . ' SET active = 0 WHERE id NOT IN (' . implode(',', array_map('intval', $keep)) . ')');
-  if (isset($in['margin'])) set_setting('est_cfg', ['margin' => min(100, max(0, (float) $in['margin']))]);
+  if (isset($in['margin'])) set_setting('est_cfg', ['margin' => min(100, max(0, (float) $in['margin'])), 'markup' => min(500, max(0, (float) ($in['markup'] ?? est_cfg()['markup'])))]);
   out(['ok' => true]);
 }
 fail('Unknown action.', 404);
