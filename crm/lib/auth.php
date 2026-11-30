@@ -31,21 +31,26 @@ function user_depts($u) { $x = json_decode($u['extra_depts'] ?? '', true); retur
 // Extra access admin can switch on for any one person (Team → Access), each with an optional end date — e.g. covering for someone on leave.
 // sections = a whole department's menu; pages = one admin screen, with only the server actions that screen uses
 const GRANT_SECTIONS = ['records' => 'Sales — clients & orders', 'leads' => 'Data research — expo data', 'calls' => 'Telecalling — expo data', 'design' => 'Design jobs', 'ops' => 'Production jobs', 'accounts' => 'Accounts'];
+// [label, actions that only read (always allowed with the page), actions that change things (only with “Can edit”)]
+// without “Can edit” the person sees the whole page but changes only what they could change anyway (their own entries)
 const GRANT_PAGES = [
-  'expocal' => ['Expo calendar', ['xp_list', 'xp_save', 'xp_fetch', 'xp_extract', 'xp_get', 'xp_update', 'xp_del', 'xp_assign', 'xp_done', 'xp_link_add', 'xp_link_del', 'xp_rows', 'xp_rows_add', 'xp_src', 'upload', 'file_del', 'sheet_read']],
-  'leadlog' => ['Expo data log', ['lexpos', 'lexpo', 'lexpo_save', 'expo_save', 'expo_del', 'expo_merge', 'lead_assign', 'lead_heat', 'lead_import', 'lead_bulk', 'lead_add', 'lead_update', 'lead_del', 'lead_follow', 'sheet_read', 'upload', 'file_del']],
-  'jobs' => ['Design & production board', ['jobs_board', 'design_jobs', 'design_save', 'design_source', 'ops_jobs', 'ops_job', 'ops_save']],
-  'clientlog' => ['Client log', ['client_log', 'client_full']],
-  'saleslog' => ['Sales log & approvals', ['sales_log', 'acc_meta', 'appr_decide']],
-  'reportlog' => ['Daily reports (everyone\'s)', ['report_log']],
-  'att' => ['Attendance (everyone\'s)', ['att_board', 'att_month', 'att_requests', 'att_decide', 'att_set', 'att_cancel', 'dir_detail', 'dir_list']],
-  'dnq' => ['Do-not-quote list', ['clients', 'dnq', 'client_import']],
-  'estimates' => ['Stall cost estimator', ['est_meta', 'est_list', 'est_get', 'est_save', 'est_del']],
-  'devices' => ['Office devices', ['dev_list', 'dev_save', 'dev_give', 'dev_return', 'dev_replace', 'dev_undo', 'dev_del', 'dev_status']],
+  'expocal' => ['Expo calendar', ['xp_list', 'xp_get', 'xp_rows'], ['xp_save', 'xp_fetch', 'xp_extract', 'xp_update', 'xp_del', 'xp_assign', 'xp_done', 'xp_link_add', 'xp_link_del', 'xp_rows_add', 'xp_src', 'upload', 'file_del', 'sheet_read']],
+  'leadlog' => ['Expo data log', ['lexpos', 'lexpo'], ['lexpo_save', 'expo_save', 'expo_del', 'expo_merge', 'lead_assign', 'lead_heat', 'lead_import', 'lead_bulk', 'lead_add', 'lead_update', 'lead_del', 'lead_follow', 'sheet_read', 'upload', 'file_del']],
+  'jobs' => ['Design & production board', ['jobs_board', 'design_jobs', 'ops_jobs', 'ops_job'], ['design_save', 'design_source', 'ops_save']],
+  'clientlog' => ['Client log', ['client_log', 'client_full'], []],
+  'saleslog' => ['Sales log & approvals', ['sales_log', 'acc_meta'], ['appr_decide']],
+  'reportlog' => ['Daily reports (everyone\'s)', ['report_log'], []],
+  'att' => ['Attendance (everyone\'s)', ['att_board', 'att_month', 'att_requests', 'dir_detail', 'dir_list'], ['att_decide', 'att_set', 'att_cancel']],
+  'dnq' => ['Do-not-quote list', ['clients'], ['dnq', 'client_import']],
+  'estimates' => ['Stall cost estimator', ['est_meta', 'est_list', 'est_get'], ['est_save', 'est_del']],
+  'devices' => ['Office devices', ['dev_list'], ['dev_save', 'dev_give', 'dev_return', 'dev_replace', 'dev_undo', 'dev_del', 'dev_status']],
 ];
 // switched-on grants still in date: ['expocal' => '2026-12-10' or '' (no end), ...]
-function user_grants($u) { $g = json_decode($u['grants'] ?? '', true); if (!is_array($g)) return []; $t = date('Y-m-d');
-  return array_filter($g, fn($until, $k) => (isset(GRANT_SECTIONS[$k]) || isset(GRANT_PAGES[$k])) && ($until === '' || $until === null || $until >= $t), ARRAY_FILTER_USE_BOTH); }
+// switched-on grants still in date: ['expocal' => ['until' => '2026-12-10' or null, 'edit' => false], ...]  (stored as "until" or {"until":…, "edit":1})
+function grant_norm($v) { return is_array($v) ? ['until' => ($v['until'] ?? '') ?: null, 'edit' => !empty($v['edit'])] : ['until' => $v ?: null, 'edit' => false]; }
+function user_grants($u) { $g = json_decode($u['grants'] ?? '', true); if (!is_array($g)) return []; $t = date('Y-m-d'); $o = [];
+  foreach ($g as $k => $v) { $v = grant_norm($v); if ((isset(GRANT_SECTIONS[$k]) || isset(GRANT_PAGES[$k])) && (!$v['until'] || $v['until'] >= $t)) $o[$k] = $v; }
+  return $o; }
 function user_mods($u) { $m = (array) setting('dept_modules', []); $mods = array_map(fn($d) => $m[$d] ?? null, user_depts($u));
   foreach (array_keys(user_grants($u)) as $k) if (isset(GRANT_SECTIONS[$k])) $mods[] = $k;
   return array_values(array_unique(array_filter($mods, fn($v) => $v && $v !== 'none'))); }

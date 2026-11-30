@@ -34,7 +34,7 @@ $MODULE = $ADMIN ? 'admin' : (setting('dept_modules', default_dept_modules())[$m
 $MODS = $ADMIN ? [] : user_mods($me);   // main department + extra departments + sections admin switched on
 $GRANTS = $ADMIN ? [] : user_grants($me);
 // a page admin switched on for this person: on that page (sent as _g) its own actions run with admin's view
-if (!$ADMIN && ($g = (string) ($in['_g'] ?? $_GET['_g'] ?? '')) !== '' && isset($GRANTS[$g], GRANT_PAGES[$g]) && in_array($A, GRANT_PAGES[$g][1], true)) $ADMIN = true;
+if (!$ADMIN && ($g = (string) ($in['_g'] ?? $_GET['_g'] ?? '')) !== '' && isset($GRANTS[$g], GRANT_PAGES[$g]) && (in_array($A, GRANT_PAGES[$g][1], true) || ($GRANTS[$g]['edit'] && in_array($A, GRANT_PAGES[$g][2], true)))) $ADMIN = true;
 $RECORDS = $ADMIN || in_array('records', $MODS, true);
 $ACC = $ADMIN || in_array('accounts', $MODS, true);
 $RECORD_ACTIONS = ['clients', 'client', 'client_save', 'dup', 'dnq', 'contact_add', 'contact_del', 'project_create', 'project', 'project_save',
@@ -178,7 +178,7 @@ case 'boot':
     'records' => $RECORDS,
     'module' => $MODULE,
     'modules' => $MODS,
-    'grants' => array_map(fn($k, $v) => ['k' => $k, 'until' => $v ?: null, 'label' => GRANT_PAGES[$k][0] ?? GRANT_SECTIONS[$k], 'page' => isset(GRANT_PAGES[$k])], array_keys($GRANTS), array_values($GRANTS)),
+    'grants' => array_map(fn($k, $v) => ['k' => $k, 'until' => $v['until'], 'edit' => $v['edit'] || isset(GRANT_SECTIONS[$k]), 'label' => GRANT_PAGES[$k][0] ?? GRANT_SECTIONS[$k], 'page' => isset(GRANT_PAGES[$k])], array_keys($GRANTS), array_values($GRANTS)),
     'dept_modules' => setting('dept_modules', default_dept_modules()),
     'furniture_items' => setting('furniture_items', default_furniture()),
     'acc' => $ACC,
@@ -981,14 +981,15 @@ case 'report_delete':  // admin only: in case an employee submitted wrong data a
 case 'users':
   need_admin();
   if (!empty($in['catalog'])) out(['sections' => GRANT_SECTIONS, 'pages' => array_map(fn($x) => $x[0], GRANT_PAGES)]);
-  out(['users' => array_map(fn($u) => $u + ['extra' => json_decode($u['extra_depts'] ?? '', true) ?: [], 'gmap' => (object) (json_decode($u['grants'] ?? '', true) ?: []), 'gnow' => (object) user_grants($u)], all('SELECT id, name, email, role, designation, department, extra_depts, grants, phone, active, joined_on, shift_start, shift_end FROM ' . T('users') . ' ORDER BY active DESC, name'))]);
+  out(['users' => array_map(fn($u) => $u + ['extra' => json_decode($u['extra_depts'] ?? '', true) ?: [], 'gmap' => (object) array_map('grant_norm', json_decode($u['grants'] ?? '', true) ?: []), 'gnow' => (object) user_grants($u)], all('SELECT id, name, email, role, designation, department, extra_depts, grants, phone, active, joined_on, shift_start, shift_end FROM ' . T('users') . ' ORDER BY active DESC, name'))]);
 
 case 'user_grants':   // admin: switch extra sections / pages on or off for one person, each optionally until a date
   need_admin();
   $u = one('SELECT id, role FROM ' . T('users') . ' WHERE id = ?', [(int) ($in['id'] ?? 0)]) ?? fail('Not found.', 404);
   if ($u['role'] === 'admin') fail('Admin already has everything.');
-  $g = []; foreach ((array) ($in['grants'] ?? []) as $k => $until) { if (!isset(GRANT_SECTIONS[$k]) && !isset(GRANT_PAGES[$k])) continue;
-    $until = $until ? (d($until) ?? fail('Check the end date.')) : ''; if ($until !== '' && $until < today()) fail('The end date is already over.'); $g[$k] = $until; }
+  $g = []; foreach ((array) ($in['grants'] ?? []) as $k => $v) { if (!isset(GRANT_SECTIONS[$k]) && !isset(GRANT_PAGES[$k])) continue;
+    $v = grant_norm($v); $until = $v['until'] ? (d($v['until']) ?? fail('Check the end date.')) : ''; if ($until !== '' && $until < today()) fail('The end date is already over.');
+    $g[$k] = ['until' => $until, 'edit' => isset(GRANT_PAGES[$k]) && $v['edit'] ? 1 : 0]; }
   upd('users', $u['id'], ['grants' => $g ? json_encode($g) : null]); out(['ok' => true]);
 
 case 'user_save':
