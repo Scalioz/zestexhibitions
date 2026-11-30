@@ -267,6 +267,26 @@ function migrate() {
     try { db()->exec('ALTER TABLE ' . T('users') . ' ADD COLUMN grants TEXT'); } catch (PDOException $e) { /* already there */ }
     set_setting('schema_v', 36);
   }
+  if ($v < 37) {   // stall cost estimator: admin's rate card + saved estimates
+    $sqlite = (cfg()['driver'] ?? 'mysql') === 'sqlite';
+    $PK = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT UNSIGNED AUTO_INCREMENT PRIMARY KEY';
+    $E = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+    db()->exec('CREATE TABLE IF NOT EXISTS ' . T('est_items') . " (id $PK, category VARCHAR(60), name VARCHAR(150) NOT NULL, unit VARCHAR(10) NOT NULL, rate DECIMAL(12,2) NOT NULL DEFAULT 0,
+      wastage DECIMAL(5,2) NOT NULL DEFAULT 0, note VARCHAR(300), active TINYINT NOT NULL DEFAULT 1, sort INT NOT NULL DEFAULT 0, updated_at DATETIME)$E");
+    db()->exec('CREATE TABLE IF NOT EXISTS ' . T('estimates') . " (id $PK, title VARCHAR(200) NOT NULL, client_id INT, project_id INT, area_sqm DECIMAL(10,2), lines_json TEXT,
+      margin_pct DECIMAL(5,2) NOT NULL DEFAULT 0, subtotal DECIMAL(14,2) NOT NULL DEFAULT 0, wastage_amt DECIMAL(14,2) NOT NULL DEFAULT 0, margin_amt DECIMAL(14,2) NOT NULL DEFAULT 0,
+      total DECIMAL(14,2) NOT NULL DEFAULT 0, notes TEXT, created_by INT, created_at DATETIME NOT NULL, updated_by INT, updated_at DATETIME)$E");
+    if (!val('SELECT COUNT(*) FROM ' . T('est_items'))) {   // common stall components; admin fills in the rates
+      $seed = [['Walls & structure', [['Wall panel — ply/MDF on frame, laminate or paint', 'sqft', 10], ['Back wall — finished both sides', 'sqft', 10], ['Partition / side wall', 'sqft', 10], ['Fascia / name board', 'sqft', 10], ['Pillar / column (boxed, all sides)', 'sqft', 10], ['Ceiling / pergola frame', 'sqft', 10]]],
+        ['Flooring', [['Raised platform — ply on frame', 'sqft', 10], ['Carpet (needle-punch)', 'sqm', 10], ['Vinyl / wooden flooring', 'sqft', 12]]],
+        ['Furniture & display', [['Storage room with lockable door', 'nos', 0], ['Reception / information counter', 'nos', 0], ['Display shelves', 'rft', 5], ['Podium / display box', 'nos', 0], ['Glass showcase', 'nos', 0]]],
+        ['Branding', [['Flex / vinyl print', 'sqft', 5], ['Back-lit panel (lightbox)', 'sqft', 8], ['3D / acrylic letters & logo', 'sqft', 5]]],
+        ['Electricals', [['LED spotlight', 'nos', 5], ['LED strip / cove light', 'rft', 10], ['Power socket (15A)', 'nos', 0], ['Wiring, MCB & DB', 'lot', 0]]],
+        ['Hire & services', [['Chairs (hire)', 'nos', 0], ['Table (hire)', 'nos', 0], ['TV / screen (hire)', 'nos', 0], ['Installation & dismantling labour', 'sqm', 0], ['Transport', 'lot', 0], ['Housekeeping / cleaning', 'lot', 0]]]];
+      $i = 0; foreach ($seed as [$cat, $rows]) foreach ($rows as [$n, $u, $w]) ins('est_items', ['category' => $cat, 'name' => $n, 'unit' => $u, 'rate' => 0, 'wastage' => $w, 'active' => 1, 'sort' => ++$i, 'updated_at' => now()]);
+    }
+    set_setting('schema_v', 37);
+  }
 }
 function create_cards_tables() {   // business cards read from photos (and contacts added by hand)
   $sqlite = (cfg()['driver'] ?? 'mysql') === 'sqlite';

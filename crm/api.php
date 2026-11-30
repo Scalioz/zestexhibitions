@@ -149,6 +149,7 @@ if (in_array($A, ['lexpos', 'lexpo', 'lexpo_save', 'lead_add', 'lead_bulk', 'lea
 if (str_starts_with($A, 'acc_') || str_starts_with($A, 'inv_') || str_starts_with($A, 'claim_')) require __DIR__ . '/lib/acc_api.php';
 if (str_starts_with($A, 'att_')) require __DIR__ . '/lib/att_api.php';
 if (str_starts_with($A, 'dev_')) require __DIR__ . '/lib/dev_api.php';
+if (str_starts_with($A, 'est_')) require __DIR__ . '/lib/est_api.php';
 if (str_starts_with($A, 'xp_')) require __DIR__ . '/lib/expo_api.php';
 if (in_array($A, ['appr_request', 'appr_cancel', 'appr_decide', 'appr_sent', 'sales_log', 'design_client_ok', 'design_source', 'quote_prefill', 'quote_save'], true)) require __DIR__ . '/lib/appr_api.php';
 

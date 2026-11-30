@@ -270,10 +270,10 @@ async function route() {
   window.scrollTo(0, y);
 }
 // admin pages that can be switched on for one person (Team → Access); detail pages count as their list page
-const GRANT_ROUTE = { expocal: 'expocal', expo: 'expocal', leadlog: 'leadlog', lexpo: 'leadlog', jobs: 'jobs', clientlog: 'clientlog', saleslog: 'saleslog', reportlog: 'reportlog', att: 'att', dnq: 'dnq', devices: 'devices' };
+const GRANT_ROUTE = { expocal: 'expocal', expo: 'expocal', leadlog: 'leadlog', lexpo: 'leadlog', jobs: 'jobs', clientlog: 'clientlog', saleslog: 'saleslog', reportlog: 'reportlog', att: 'att', dnq: 'dnq', devices: 'devices', estimates: 'estimates', estimate: 'estimates' };
 const hasGrant = k => (B.grants || []).some(g => g.k === k);
 const asAdmin = k => isAdmin() || C.grantPage === k;
-const ADMIN_ONLY = { att: 1, invappr: 1, clientlog: 1, saleslog: 1, leadlog: 1, jobs: 1, reportlog: 1, team: 1, formats: 1, settings: 1, dnq: 1 };
+const ADMIN_ONLY = { ratecard: 1, att: 1, invappr: 1, clientlog: 1, saleslog: 1, leadlog: 1, jobs: 1, reportlog: 1, team: 1, formats: 1, settings: 1, dnq: 1 };
 const RECORDS_ONLY = { refs: 1, clients: 1, client: 1, project: 1, newclient: 1, qgen: 1 };
 const ACC_ROUTES = { vdash: 1, vendor: 1, partners: 1, partner: 1, payroll: 1, payemp: 1, acc: 1, entry: 1, jv: 1, invoices: 1, invnew: 1, inv: 1, invappr: 1, claims: 1, topost: 1, books: 1, coa: 1, accset: 1 };
 const MODULE_ONLY = { contacts: ['records', 'ops', 'leads', 'calls'], nearme: ['records', 'ops', 'leads', 'calls'], myinv: ['records'], myexp: ['records', 'ops'],  leads: ['leads', 'calls'], lexpo: ['leads', 'calls'], mydesign: ['design'], myops: ['ops'], opsjob: ['ops', 'records'] };
@@ -324,7 +324,7 @@ function tabBar(cur) {
 }
 document.addEventListener('click', e => { if (e.target.closest('#tbMenu')) { e.preventDefault(); e.stopPropagation(); document.body.classList.toggle('menu-open'); } }, true);
 function renderNav(cur) {
-  const map = { qgen: 'clients', jv: 'books', inv: 'invoices', invnew: 'invoices', invd: B.acc ? 'invoices' : 'myinv', acc: isAdmin() ? 'acc' : 'home', client: 'clients', project: 'clients', lexpo: asAdmin('leadlog') ? 'leadlog' : 'leads', expo: asAdmin('expocal') ? 'expocal' : 'myexpos', opsjob: isAdmin() ? 'jobs' : 'myops' };
+  const map = { qgen: 'clients', jv: 'books', inv: 'invoices', invnew: 'invoices', invd: B.acc ? 'invoices' : 'myinv', estimate: 'estimates', ratecard: 'estimates', acc: isAdmin() ? 'acc' : 'home', client: 'clients', project: 'clients', lexpo: asAdmin('leadlog') ? 'leadlog' : 'leads', expo: asAdmin('expocal') ? 'expocal' : 'myexpos', opsjob: isAdmin() ? 'jobs' : 'myops' };
   const on = map[cur] || cur;
   const L = (k, l, b) => `<a href="#${k}" class="${on === k ? 'on' : ''}">${l}${b ? `<span class="badge">${b}</span>` : ''}</a>`;
   $('#nav').innerHTML = isAdmin()
@@ -338,7 +338,8 @@ function renderNav(cur) {
     : `${L('home', 'My dashboard')}${['leads', 'calls'].includes(B.module) ? L('leads', 'Expo data') + L('newclient', '+ New client') + L('contacts', 'Contacts') : B.module === 'design' ? L('mydesign', 'My design jobs') : B.module === 'ops' ? L('myops', 'My production jobs') + L('vendors', 'Vendors') + L('contacts', 'Contacts') + L('myexp', 'My expenses', B.claims_attention || '') : ''}${L('myatt', 'My attendance', B.att_news || '') + L('report', 'Daily report', B.flags || '')}`;
   if (!isAdmin() && B.my_expos_all && !$('#nav a[href="#myexpos"]')) { const first = $('#nav a'); const h = L('myexpos', 'My expos', B.my_expos_n || ''); if (first) first.insertAdjacentHTML('afterend', h); else $('#nav').insertAdjacentHTML('afterbegin', h); }
   if (B.my_leads_all && !$('#nav a[href="#myleads"]')) { const first = $('#nav a'); const h = L('myleads', 'Assigned leads', B.my_leads_n || ''); if (first) first.insertAdjacentHTML('afterend', h); else $('#nav').insertAdjacentHTML('afterbegin', h); }
-  const gp = isAdmin() ? [] : (B.grants || []).filter(g => g.page);
+  if (estCan() && !$('#nav a[href="#estimates"]')) { const v = $('#nav a[href="#vendors"]'), h = L('estimates', 'Stall cost estimator'); if (v) v.insertAdjacentHTML('afterend', h); else $('#nav').insertAdjacentHTML('beforeend', h); }
+  const gp = isAdmin() ? [] : (B.grants || []).filter(g => g.page && g.k !== 'estimates' || (g.k === 'estimates' && !$('#nav a[href="#estimates"]')));
   if (gp.length) $('#nav').insertAdjacentHTML('beforeend', `<div class="sec">Extra access</div>` + gp.map(g => L(g.k, esc(g.label) + (g.until ? ` <span class="sub" style="font-size:11px">till ${fd(g.until)}</span>` : ''))).join(''));
   if (!isAdmin() && (B.dev_mine || B.dev_ack)) $('#nav').insertAdjacentHTML('beforeend', L('mydevices', 'My office devices', B.dev_ack || ''));
   $('#nav').insertAdjacentHTML('beforeend', `<div class="nav-acc"><div class="sec">${esc(B.me.name)}</div><a href="#account">Account</a><a href="logout.php">Sign out</a></div>`);
@@ -3583,5 +3584,170 @@ document.addEventListener('submit', async e => {
   const r = await act(call, { add: 'Device added', edit: 'Saved', give: 'Handed over — waiting for acknowledgement', ret: 'Surrender recorded', rep: 'Replacement given' }[mode]).catch(() => null);
   if (r) { $('#dv-form').innerHTML = ''; refresh(); }
 });
+
+// ===== Stall cost estimator: rate card (admin) + estimates (sales, production, admin) =====
+const EST_LEN = { ft: 0.3048, in: 0.0254, m: 1, cm: 0.01, mm: 0.001 };
+const EST_LU = [['ft', 'ft'], ['in', 'inch'], ['m', 'm'], ['cm', 'cm'], ['mm', 'mm']];
+const EST_UNIT_SHORT = { sqft: 'sq ft', sqm: 'sq m', rft: 'running ft', rm: 'running m', nos: 'pcs', lot: 'lot' };
+const estCan = () => isAdmin() || B.records || (B.modules || []).includes('ops') || hasGrant('estimates');
+const estBasis = u => ({ sqft: 'area', sqm: 'area', rft: 'length', rm: 'length' })[u] || 'count';
+// "6m", "10 ft", "8'6\"", "250cm", "6" (uses the unit picked) → [number, unit]
+function estParse(txt, unit) {
+  const t = String(txt || '').trim().toLowerCase().replace(/,/g, '.'); if (!t) return [0, unit];
+  const fi = t.match(/^(\d+(?:\.\d+)?)\s*(?:'|ft|feet|foot)\s*(\d+(?:\.\d+)?)\s*(?:"|in|inch|inches)?$/); if (fi) return [+fi[1] + +fi[2] / 12, 'ft'];
+  const m = t.match(/^(\d*\.?\d+)\s*(mm|cm|mtrs?|meters?|metres?|m|ft|feet|foot|'|inch(?:es)?|in|")?$/); if (!m) return [NaN, unit];
+  const u = m[2] ? ({ mm: 'mm', cm: 'cm', m: 'm', mtr: 'm', mtrs: 'm', meter: 'm', meters: 'm', metre: 'm', metres: 'm', ft: 'ft', feet: 'ft', foot: 'ft', "'": 'ft', in: 'in', inch: 'in', inches: 'in', '"': 'in' })[m[2]] : unit;
+  return [+m[1], u];
+}
+function estQty(l) {
+  const n = Math.max(0, +l.count || 0), M = (v, u) => Math.max(0, +v || 0) * (EST_LEN[u] || 1), b = estBasis(l.unit);
+  if (b === 'area') { const a = M(l.l, l.lu) * M(l.h, l.hu); return (l.unit === 'sqft' ? a / 0.09290304 : a) * n; }
+  if (b === 'length') { const x = M(l.l, l.lu); return (l.unit === 'rft' ? x / 0.3048 : x) * n; }
+  return n;
+}
+const r2 = n => Math.round(n * 100) / 100;
+function estTotals(E) {
+  let sub = 0, w = 0; E.lines.forEach(l => { l.qty = Math.round(estQty(l) * 1000) / 1000; l.amount = r2(l.qty * (+l.rate || 0)); l.wastage_amt = r2(l.amount * (+l.wastage || 0) / 100); sub += l.amount; w += l.wastage_amt; });
+  const m = r2((sub + w) * (+E.margin_pct || 0) / 100); return { sub: r2(sub), w: r2(w), m, total: r2(sub + w + m) };
+}
+
+routes.estimates = async () => {
+  if (!estCan()) { location.hash = '#home'; return; }
+  const d = await api('est_list'); renderNav('estimates');
+  view().innerHTML = `<div class="head"><div><h1>Stall cost estimator</h1><p>Tentative cost of a stall from the company rate card — sizes in any unit, wastage and vendor margin included.</p></div>
+    <div class="row">${isAdmin() ? '<a class="btn ghost" href="#ratecard">Rate card</a>' : ''}<a class="btn" href="#estimate-0">+ New estimate</a></div></div>
+   <div class="panel">${d.rows.length ? `<div class="tw"><table><tr><th>Estimate</th><th>Client / order</th><th class="r">Stall</th><th class="r">Tentative cost</th><th class="r">Per sq m</th><th>By</th><th>Updated</th></tr>
+    ${d.rows.map(r => `<tr class="clk" data-href="#estimate-${r.id}"><td><a href="#estimate-${r.id}"><b>${esc(r.title)}</b></a></td><td>${esc(r.company || '—')}${r.expo ? `<div class="sub">${esc(r.expo)}</div>` : ''}</td>
+      <td class="r num">${r.area_sqm ? (+r.area_sqm) + ' sq m' : '—'}</td><td class="r num"><b>${inr(r.total)}</b><div class="sub">incl. ${+r.margin_pct}% margin</div></td><td class="r num">${+r.area_sqm ? inr(Math.round(r.total / r.area_sqm)) : '—'}</td>
+      <td>${esc(r.by)}</td><td class="num">${fd(r.updated_at || r.created_at)}</td></tr>`).join('')}</table></div>` : '<p class="sub" style="margin:0">No estimates yet. Press “+ New estimate”.</p>'}</div>`;
+};
+
+routes.estimate = async ({ id }) => {
+  if (!estCan()) { location.hash = '#home'; return; }
+  const M = await api('est_meta'); C.em = M; renderNav('estimates');
+  let E;
+  if (C.estKeep) { E = C.estKeep; C.estKeep = null; }
+  else if (+id) E = (await api('est_get', { id })).estimate;
+  else E = { id: 0, title: '', client_id: '', project_id: '', area_sqm: '', margin_pct: M.cfg.margin, notes: '', lines: [] };
+  E.lines = (E.lines || []).map(l => ({ ...l })); C.est = E;
+  const unset = M.items.filter(i => !(+i.rate)).length;
+  const cats = [...new Set(M.items.map(i => i.category || 'Other'))];
+  const itemOpts = sel => `<option value="">— pick an item —</option>${cats.map(c => `<optgroup label="${esc(c)}">${M.items.filter(i => (i.category || 'Other') === c).map(i => `<option value="${i.id}" ${+sel === +i.id ? 'selected' : ''}>${esc(i.name)} — ${+i.rate ? inr(i.rate) : 'rate not set'} ${esc(M.units[i.unit] || '')}</option>`).join('')}</optgroup>`).join('')}<option value="custom" ${sel === 'custom' ? 'selected' : ''}>Other item (type it)</option>`;
+  const lu = (k, v) => `<select data-ef="${k}" style="width:auto;padding:6px 4px">${EST_LU.map(([a, b]) => `<option value="${a}" ${a === v ? 'selected' : ''}>${b}</option>`).join('')}</select>`;
+  const changed = E.lines.filter(l => { const it = M.items.find(i => +i.id === +l.item_id); return it && (+it.rate !== +l.rate || it.unit !== l.unit); }).length;
+  view().innerHTML = `<div class="head"><div><h1>${+id ? esc(E.title) : 'New estimate'}</h1><p>${+id ? `By ${esc(E.by)} · ${fd(E.created_at)}${E.updated_at ? ' · last saved ' + fd(E.updated_at) + (E.upd_by && E.upd_by !== E.by ? ' by ' + esc(E.upd_by) : '') : ''}` : 'Type sizes in any unit — 6m, 10ft, 8\'6", 250cm. The CRM converts them to the rate’s unit.'}</p></div>
+    <div class="row"><a class="btn ghost" href="#estimates">← All estimates</a>${isAdmin() ? '<a class="btn ghost" href="#ratecard">Rate card</a>' : ''}</div></div>
+   ${unset ? `<div class="alert warn"><b>${unset} item${unset > 1 ? 's have' : ' has'} no rate yet</b><span class="m">${isAdmin() ? 'Fill them in the <a href="#ratecard">Rate card</a>.' : 'Ask admin to fill the rate card.'} Those lines will show ₹0.</span></div>` : ''}
+   ${changed ? `<div class="alert warn"><b>Rates have changed since this estimate</b><span class="m">${changed} item${changed > 1 ? 's' : ''} now ha${changed > 1 ? 've' : 's'} a different rate. <button class="btn sm" data-est="latest">Use today’s rates</button></span></div>` : ''}
+   <div class="panel"><div class="grid g3">
+    <label class="f">Estimate name *<input id="est-title" value="${esc(E.title)}" placeholder="e.g. Acme — IMTEX 18 sq m"></label>
+    <label class="f">Client<select id="est-client"><option value="">— optional —</option>${M.clients.map(c => `<option value="${c.id}" ${+c.id === +E.client_id ? 'selected' : ''}>${esc(c.company)}</option>`).join('')}</select></label>
+    <label class="f">Order<select id="est-order"></select></label>
+    <label class="f">Stall size (sq m)<input id="est-area" type="number" step="any" value="${esc(E.area_sqm ?? '')}"></label>
+    <label class="f">Vendor margin %<input id="est-margin" type="number" step="any" value="${esc(E.margin_pct)}"></label>
+    <label class="f">Notes<input id="est-notes" value="${esc(E.notes || '')}" placeholder="design ref, special items…"></label></div></div>
+   <div class="panel"><h2>Items</h2>
+    <div class="tw"><table id="est-tbl"><tr><th style="min-width:230px">Item</th><th>Size</th><th class="r">Count</th><th class="r">Quantity</th><th class="r">Rate</th><th class="r">Wastage</th><th class="r">Amount</th><th></th></tr>
+    ${E.lines.map((l, i) => { const b = estBasis(l.unit), cust = !l.item_id && !l._pick;
+      return `<tr data-ei="${i}"><td><select data-ef="item">${itemOpts(cust ? 'custom' : l._pick ? '' : l.item_id)}</select>${cust ? `<input data-ef="name" value="${esc(l.name)}" placeholder="Item name" style="margin-top:4px">
+          <select data-ef="unit" style="margin-top:4px">${Object.entries(M.units).map(([k, v]) => `<option value="${k}" ${k === l.unit ? 'selected' : ''}>${v}</option>`).join('')}</select>` : ''}
+          <input data-ef="note" value="${esc(l.note || '')}" placeholder="note (optional)" style="margin-top:4px;font-size:12px"></td>
+        <td style="white-space:nowrap">${b === 'count' ? '<span class="sub">—</span>' : `<input data-ef="l" value="${esc(l.l || '')}" placeholder="${b === 'area' ? 'width' : 'length'}" style="width:74px">${lu('lu', l.lu)}${b === 'area' ? ` × <input data-ef="h" value="${esc(l.h || '')}" placeholder="height" style="width:74px">${lu('hu', l.hu)}` : ''}
+          ${b === 'area' && +E.area_sqm ? `<div><button class="btn link sm" data-est="area:${i}">= stall area</button></div>` : ''}`}</td>
+        <td class="r"><input data-ef="count" type="number" step="any" min="0" value="${esc(l.count)}" style="width:64px;text-align:right" title="${b === 'count' ? 'how many' : 'how many of this size'}"></td>
+        <td class="r num" data-eo="qty"></td>
+        <td class="r">${isAdmin() || cust ? `<input data-ef="rate" type="number" step="any" min="0" value="${esc(l.rate)}" style="width:90px;text-align:right">` : `<span class="num">${inr2(l.rate)}</span>`}<div class="sub">${esc(M.units[l.unit] || '')}</div></td>
+        <td class="r"><input data-ef="wastage" type="number" step="any" min="0" max="100" value="${esc(l.wastage)}" style="width:56px;text-align:right">%</td>
+        <td class="r num" data-eo="amt"></td><td><button class="btn link sm" data-est="del:${i}" title="Remove">✕</button></td></tr>`; }).join('')}</table></div>
+    <div class="row" style="margin-top:10px"><button class="btn ghost" data-est="add">+ Add item</button>${E.lines.length ? '' : '<button class="btn ghost" data-est="starter">+ Typical stall items</button>'}</div></div>
+   <div class="panel" id="est-sum"></div>
+   <div class="row" style="margin-bottom:30px"><button class="btn" data-est="save">Save estimate</button><button class="btn ghost" data-est="print">Print</button>${+id && (isAdmin() || +E.created_by === +B.me.id) ? '<button class="btn link" data-est="delete">Delete</button>' : ''}</div>`;
+  estOrders(); estDraw();
+};
+function estOrders() {
+  const E = C.est, sel = $('#est-order'); if (!sel) return;
+  const os = C.em.orders.filter(o => +o.client_id === +E.client_id);
+  sel.innerHTML = `<option value="">${E.client_id ? (os.length ? '— optional —' : 'no orders for this client') : 'pick the client first'}</option>${os.map(o => `<option value="${o.id}" ${+o.id === +E.project_id ? 'selected' : ''}>${esc(o.expo || 'Order')}${o.area_sqm ? ' · ' + (+o.area_sqm) + ' sq m' : ''}${o.start_date ? ' · ' + fd(o.start_date) : ''}</option>`).join('')}`;
+}
+function estDraw() {   // live sums without redrawing the inputs
+  const E = C.est, t = estTotals(E), fq = v => (+v).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  document.querySelectorAll('#est-tbl tr[data-ei]').forEach(tr => { const l = E.lines[+tr.dataset.ei]; if (!l) return;
+    tr.querySelector('[data-eo=qty]').innerHTML = `${fq(l.qty)} <span class="sub">${EST_UNIT_SHORT[l.unit] || ''}</span>`;
+    tr.querySelector('[data-eo=amt]').innerHTML = `<b>${inr2(l.amount)}</b>${l.wastage_amt ? `<div class="sub">+ ${inr2(l.wastage_amt)} wastage</div>` : ''}`; });
+  const a = +E.area_sqm;
+  $('#est-sum').innerHTML = `<h2>Tentative cost</h2><div class="tw"><table style="max-width:560px">
+    <tr><td>Items (material, labour, finish)</td><td class="r num">${inr2(t.sub)}</td></tr>
+    <tr><td>+ Wastage</td><td class="r num">${inr2(t.w)}</td></tr>
+    <tr><td>+ Vendor margin (${+E.margin_pct || 0}%)</td><td class="r num">${inr2(t.m)}</td></tr>
+    <tr style="font-size:17px"><td><b>Tentative cost</b> <span class="sub">(before GST)</span></td><td class="r num"><b>${inr2(t.total)}</b></td></tr>
+    ${a ? `<tr><td>Per sq m of stall (${a} sq m)</td><td class="r num">${inr2(r2(t.total / a))}</td></tr>` : ''}
+    <tr><td class="sub">With 18% GST</td><td class="r num sub">${inr2(r2(t.total * 1.18))}</td></tr></table></div>
+   <p class="sub" style="margin-bottom:0">A planning figure from the rate card — actual vendor quotes can vary a little.</p>`;
+}
+function estNewLine(it) { return it ? { item_id: +it.id, name: it.name, unit: it.unit, rate: +it.rate, wastage: +it.wastage, l: '', lu: 'ft', h: '', hu: 'ft', count: 1, note: '' } : { item_id: null, name: '', unit: 'sqft', rate: 0, wastage: 0, l: '', lu: 'ft', h: '', hu: 'ft', count: 1, note: '' }; }
+function estRedraw() { const y = window.scrollY; C.est.title = $('#est-title').value; C.est.notes = $('#est-notes').value; C.estKeep = C.est; routes.estimate({ id: C.est.id }).then(() => window.scrollTo(0, y)); }
+
+document.addEventListener('input', e => {
+  const t = e.target, tr = t.closest('#est-tbl tr[data-ei]'), E = C.est; if (!E) return;
+  if (t.id === 'est-margin') { E.margin_pct = t.value; return estDraw(); }
+  if (t.id === 'est-area') { E.area_sqm = t.value; return estDraw(); }
+  if (!tr || !t.dataset.ef || ['item', 'unit', 'lu', 'hu'].includes(t.dataset.ef)) return;
+  const l = E.lines[+tr.dataset.ei], k = t.dataset.ef;
+  if (k === 'l' || k === 'h') { const [v, u] = estParse(t.value, l[k + 'u']); t.style.borderColor = isNaN(v) ? '#dc2626' : ''; if (!isNaN(v)) { l[k] = v; if (u !== l[k + 'u']) { l[k + 'u'] = u; } } }
+  else l[k] = t.value;
+  estDraw();
+});
+document.addEventListener('change', e => {
+  const t = e.target, E = C.est; if (!E || !document.getElementById('est-tbl')) return;
+  if (t.id === 'est-client') { E.client_id = t.value; E.project_id = ''; return estOrders(); }
+  if (t.id === 'est-order') { E.project_id = t.value; const o = C.em.orders.find(x => +x.id === +t.value); if (o) { if (o.area_sqm) { E.area_sqm = +o.area_sqm; $('#est-area').value = E.area_sqm; }
+      if (!$('#est-title').value) { const c = C.em.clients.find(x => +x.id === +E.client_id); $('#est-title').value = `${c ? c.company + ' — ' : ''}${o.expo || ''}${o.area_sqm ? ' ' + (+o.area_sqm) + ' sq m' : ''}`; } estDraw(); } return; }
+  const tr = t.closest('#est-tbl tr[data-ei]'); if (!tr || !t.dataset.ef) return;
+  const i = +tr.dataset.ei, l = E.lines[i], k = t.dataset.ef;
+  if (k === 'item') { if (t.value === 'custom') { E.lines[i] = { ...estNewLine(null), l: l.l, lu: l.lu, h: l.h, hu: l.hu, count: l.count }; } else { const it = C.em.items.find(x => +x.id === +t.value); if (it) E.lines[i] = { ...estNewLine(it), l: l.l, lu: l.lu, h: l.h, hu: l.hu, count: l.count || 1, note: l.note }; } return estRedraw(); }
+  if (k === 'unit') { l.unit = t.value; return estRedraw(); }
+  if (k === 'lu' || k === 'hu') { l[k] = t.value; return estDraw(); }
+  if (k === 'l' || k === 'h') { const [v, u] = estParse(t.value, l[k + 'u']); if (!isNaN(v)) { l[k] = v; l[k + 'u'] = u; t.value = v; const s = tr.querySelector(`[data-ef=${k}u]`); if (s) s.value = u; } estDraw(); }
+});
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-est]'); if (!b) return; const E = C.est; const [m, x] = b.dataset.est.split(':');
+  if (m === 'add') { E.lines.push(estNewLine(null)); E.lines[E.lines.length - 1].item_id = null; E.lines[E.lines.length - 1]._pick = 1; return estRedraw(); }
+  if (m === 'starter') { const want = /back wall|fascia|platform|carpet|storage|counter|spotlight|installation/i; C.em.items.filter(i => want.test(i.name)).forEach(it => E.lines.push(estNewLine(it))); return estRedraw(); }
+  if (m === 'del') { E.lines.splice(+x, 1); return estRedraw(); }
+  if (m === 'area') { const l = E.lines[+x]; l.l = +E.area_sqm; l.lu = 'm'; l.h = 1; l.hu = 'm'; return estRedraw(); }
+  if (m === 'latest') { E.lines.forEach(l => { const it = C.em.items.find(i => +i.id === +l.item_id); if (it) { l.rate = +it.rate; l.unit = it.unit; } }); toast('Today’s rates applied — press Save to keep them'); return estRedraw(); }
+  if (m === 'print') return window.print();
+  if (m === 'delete') { if (!confirm('Delete this estimate?')) return; await act(() => api('est_del', { id: E.id }), 'Deleted'); location.hash = '#estimates'; return; }
+  if (m === 'save') {
+    const body = { id: E.id || undefined, title: $('#est-title').value, client_id: $('#est-client').value, project_id: $('#est-order').value, area_sqm: $('#est-area').value, margin_pct: $('#est-margin').value, notes: $('#est-notes').value,
+      lines: E.lines.filter(l => l.name).map(l => ({ item_id: l.item_id, name: l.name, unit: l.unit, rate: l.rate, wastage: l.wastage, l: l.l, lu: l.lu, h: l.h, hu: l.hu, count: l.count, note: l.note })) };
+    const r = await act(() => api('est_save', body), 'Estimate saved').catch(() => null); if (!r) return;
+    if (!E.id) location.hash = '#estimate-' + r.id; else refresh();
+  }
+});
+
+routes.ratecard = async () => {
+  if (!isAdmin()) { location.hash = '#home'; return; }
+  const M = await api('est_meta', { all: 1 }); C.rc = M; renderNav('estimates');
+  const unset = M.items.filter(i => +i.active && !(+i.rate)).length;
+  view().innerHTML = `<div class="head"><div><h1>Rate card</h1><p>Your rate for each stall component — material, labour and finish included. Sales and production estimates use these. Change any rate when market prices move.</p></div>
+    <div class="row"><a class="btn ghost" href="#estimates">← Estimates</a></div></div>
+   ${unset ? `<div class="alert warn"><b>${unset} item${unset > 1 ? 's' : ''} still at ₹0</b><span class="m">Fill the rates below, or untick “Use” for items you don’t need.</span></div>` : ''}
+   <form class="panel" id="rc-form"><div class="row" style="gap:14px;align-items:end;flex-wrap:wrap"><label class="f" style="max-width:220px">Default vendor margin %<input name="margin" type="number" step="any" value="${esc(M.cfg.margin)}"></label>
+     <p class="sub" style="margin:0 0 8px">Wastage is added per item (industry practice: boards & laminate ~10%, flooring 10–12%, prints 5%, hired items 0%).</p></div>
+    <div class="tw" style="margin-top:10px"><table id="rc-tbl"><tr><th>Use</th><th>Category</th><th style="min-width:260px">Component</th><th>Rate is</th><th class="r">Rate ₹</th><th class="r">Wastage %</th><th>Note</th></tr>
+    ${M.items.map(i => rcRow(i, M)).join('')}</table></div>
+    <div class="row" style="margin-top:10px"><button type="button" class="btn ghost" id="rc-add">+ Add component</button><button class="btn">Save rate card</button></div></form>`;
+  $('#rc-add').onclick = () => $('#rc-tbl').insertAdjacentHTML('beforeend', rcRow({ id: '', category: '', name: '', unit: 'sqft', rate: '', wastage: 10, note: '', active: 1 }, M));
+  $('#rc-form').onsubmit = async e => { e.preventDefault();
+    const items = [...document.querySelectorAll('#rc-tbl tr[data-rc]')].map(tr => { const g = k => tr.querySelector(`[name=${k}]`); return { id: tr.dataset.rc, active: g('active').checked ? 1 : 0, category: g('category').value, name: g('name').value, unit: g('unit').value, rate: g('rate').value, wastage: g('wastage').value, note: g('note').value }; });
+    if (await act(() => api('est_rates_save', { items, margin: e.target.margin.value }), 'Rate card saved').catch(() => null)) refresh(); };
+};
+function rcRow(i, M) {
+  return `<tr data-rc="${i.id}"><td><input type="checkbox" name="active" ${+i.active ? 'checked' : ''}></td><td><input name="category" value="${esc(i.category || '')}" style="width:140px"></td><td><input name="name" value="${esc(i.name)}" placeholder="e.g. Back wall"></td>
+    <td><select name="unit">${Object.entries(M.units).map(([k, v]) => `<option value="${k}" ${k === i.unit ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
+    <td class="r"><input name="rate" type="number" step="any" min="0" value="${esc(+i.rate ? i.rate : '')}" placeholder="0" style="width:100px;text-align:right${+i.active && !(+i.rate) && i.id ? ';border-color:#f59e0b' : ''}"></td>
+    <td class="r"><input name="wastage" type="number" step="any" min="0" max="100" value="${esc(i.wastage)}" style="width:64px;text-align:right"></td><td><input name="note" value="${esc(i.note || '')}" placeholder="e.g. incl. material, labour, painting"></td></tr>`;
+}
 
 })();

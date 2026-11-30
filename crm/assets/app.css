@@ -291,3 +291,6 @@ details.xmon[open]>summary::before{transform:rotate(90deg)}
 details.xmon[open]>summary{border-bottom:1px solid var(--line)}
 details.xmon .xm-name{font:700 15px var(--f-display)}
 details.xmon .tw{padding:4px 10px 10px}
+/* cost estimate print: just the figures */
+@media print { body:has(#est-tbl) #nav, body:has(#est-tbl) header.top, body:has(#est-tbl) .tabbar, body:has(#est-tbl) .btn, body:has(#est-tbl) .alert, body:has(#est-tbl) [data-est] { display: none !important; }
+  body:has(#est-tbl) input, body:has(#est-tbl) select { border: 0 !important; background: none !important; appearance: none; -webkit-appearance: none; padding: 0 !important; } }
