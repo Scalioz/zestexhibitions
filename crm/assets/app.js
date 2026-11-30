@@ -270,7 +270,7 @@ async function route() {
   window.scrollTo(0, y);
 }
 // admin pages that can be switched on for one person (Team → Access); detail pages count as their list page
-const GRANT_ROUTE = { expocal: 'expocal', expo: 'expocal', leadlog: 'leadlog', lexpo: 'leadlog', jobs: 'jobs', clientlog: 'clientlog', saleslog: 'saleslog', reportlog: 'reportlog', att: 'att', dnq: 'dnq', devices: 'devices', estimates: 'estimates', estimate: 'estimates' };
+const GRANT_ROUTE = { expocal: 'expocal', expo: 'expocal', leadlog: 'leadlog', lexpo: 'leadlog', jobs: 'jobs', clientlog: 'clientlog', saleslog: 'saleslog', reportlog: 'reportlog', att: 'att', dnq: 'dnq', devices: 'devices', estimates: 'estimates', estimate: 'estimates', ratecard: 'estimates' };
 const hasGrant = k => (B.grants || []).some(g => g.k === k);
 const grantEdit = k => (B.grants || []).some(g => g.k === k && g.edit);
 const asAdmin = k => isAdmin() || (C.grantPage === k && grantEdit(k));
@@ -3620,7 +3620,7 @@ routes.estimates = async () => {
   if (!estCan()) { location.hash = '#home'; return; }
   const d = await api('est_list'); renderNav('estimates');
   view().innerHTML = `<div class="head"><div><h1>Stall cost estimator</h1><p>Tentative cost of a stall from the company rate card — sizes in any unit, wastage and vendor margin included.</p></div>
-    <div class="row">${isAdmin() ? '<a class="btn ghost" href="#ratecard">Rate card</a>' : ''}<a class="btn" href="#estimate-0">+ New estimate</a></div></div>
+    <div class="row">${asAdmin('estimates') ? '<a class="btn ghost" href="#ratecard">Rate card</a>' : ''}<a class="btn" href="#estimate-0">+ New estimate</a></div></div>
    <div class="panel">${d.rows.length ? `<div class="tw"><table><tr><th>Estimate</th><th>Client / order</th><th class="r">Stall</th><th class="r">Tentative cost</th><th class="r">Per sq m</th><th>By</th><th>Updated</th></tr>
     ${d.rows.map(r => `<tr class="clk" data-href="#estimate-${r.id}"><td><a href="#estimate-${r.id}"><b>${esc(r.title)}</b></a></td><td>${esc(r.company || '—')}${r.expo ? `<div class="sub">${esc(r.expo)}</div>` : ''}</td>
       <td class="r num">${r.area_sqm ? (+r.area_sqm) + ' sq m' : '—'}</td><td class="r num"><b>${inr(r.total)}</b><div class="sub">incl. ${+r.margin_pct}% margin</div></td><td class="r num">${+r.area_sqm ? inr(Math.round(r.total / r.area_sqm)) : '—'}</td>
@@ -3641,8 +3641,8 @@ routes.estimate = async ({ id }) => {
   const lu = (k, v) => `<select data-ef="${k}" style="width:auto;padding:6px 4px">${EST_LU.map(([a, b]) => `<option value="${a}" ${a === v ? 'selected' : ''}>${b}</option>`).join('')}</select>`;
   const changed = E.lines.filter(l => { const it = M.items.find(i => +i.id === +l.item_id); return it && (+it.rate !== +l.rate || it.unit !== l.unit); }).length;
   view().innerHTML = `<div class="head"><div><h1>${+id ? esc(E.title) : 'New estimate'}</h1><p>${+id ? `By ${esc(E.by)} · ${fd(E.created_at)}${E.updated_at ? ' · last saved ' + fd(E.updated_at) + (E.upd_by && E.upd_by !== E.by ? ' by ' + esc(E.upd_by) : '') : ''}` : 'Type sizes in any unit — 6m, 10ft, 8\'6", 250cm. The CRM converts them to the rate’s unit.'}</p></div>
-    <div class="row"><a class="btn ghost" href="#estimates">← All estimates</a>${isAdmin() ? '<a class="btn ghost" href="#ratecard">Rate card</a>' : ''}</div></div>
-   ${unset ? `<div class="alert warn"><b>${unset} item${unset > 1 ? 's have' : ' has'} no rate yet</b><span class="m">${isAdmin() ? 'Fill them in the <a href="#ratecard">Rate card</a>.' : 'Ask admin to fill the rate card.'} Those lines will show ₹0.</span></div>` : ''}
+    <div class="row"><a class="btn ghost" href="#estimates">← All estimates</a>${asAdmin('estimates') ? '<a class="btn ghost" href="#ratecard">Rate card</a>' : ''}</div></div>
+   ${unset ? `<div class="alert warn"><b>${unset} item${unset > 1 ? 's have' : ' has'} no rate yet</b><span class="m">${asAdmin('estimates') ? 'Fill them in the <a href="#ratecard">Rate card</a>.' : 'Ask admin to fill the rate card.'} Those lines will show ₹0.</span></div>` : ''}
    ${changed ? `<div class="alert warn"><b>Rates have changed since this estimate</b><span class="m">${changed} item${changed > 1 ? 's' : ''} now ha${changed > 1 ? 've' : 's'} a different rate. <button class="btn sm" data-est="latest">Use today’s rates</button></span></div>` : ''}
    <div class="panel"><div class="grid g3">
     <label class="f">Estimate name *<input id="est-title" value="${esc(E.title)}" placeholder="e.g. Acme — IMTEX 18 sq m"></label>
@@ -3661,12 +3661,12 @@ routes.estimate = async ({ id }) => {
           ${b === 'area' && +E.area_sqm ? `<div><button class="btn link sm" data-est="area:${i}">= stall area</button></div>` : ''}`}</td>
         <td class="r"><input data-ef="count" type="number" step="any" min="0" value="${esc(l.count)}" style="width:64px;text-align:right" title="${b === 'count' ? 'how many' : 'how many of this size'}"></td>
         <td class="r num" data-eo="qty"></td>
-        <td class="r">${isAdmin() || cust ? `<input data-ef="rate" type="number" step="any" min="0" value="${esc(l.rate)}" style="width:90px;text-align:right">` : `<span class="num">${inr2(l.rate)}</span>`}<div class="sub">${esc(M.units[l.unit] || '')}</div></td>
+        <td class="r">${asAdmin('estimates') || cust ? `<input data-ef="rate" type="number" step="any" min="0" value="${esc(l.rate)}" style="width:90px;text-align:right">` : `<span class="num">${inr2(l.rate)}</span>`}<div class="sub">${esc(M.units[l.unit] || '')}</div></td>
         <td class="r"><input data-ef="wastage" type="number" step="any" min="0" max="100" value="${esc(l.wastage)}" style="width:56px;text-align:right">%</td>
         <td class="r num" data-eo="amt"></td><td><button class="btn link sm" data-est="del:${i}" title="Remove">✕</button></td></tr>`; }).join('')}</table></div>
     <div class="row" style="margin-top:10px"><button class="btn ghost" data-est="add">+ Add item</button>${E.lines.length ? '' : '<button class="btn ghost" data-est="starter">+ Typical stall items</button>'}</div></div>
    <div class="panel" id="est-sum"></div>
-   <div class="row" style="margin-bottom:30px"><button class="btn" data-est="save">Save estimate</button><button class="btn ghost" data-est="print">Print</button>${+id && (isAdmin() || +E.created_by === +B.me.id) ? '<button class="btn link" data-est="delete">Delete</button>' : ''}</div>`;
+   <div class="row" style="margin-bottom:30px"><button class="btn" data-est="save">Save estimate</button><button class="btn ghost" data-est="print">Print</button>${+id && (asAdmin('estimates') || +E.created_by === +B.me.id) ? '<button class="btn link" data-est="delete">Delete</button>' : ''}</div>`;
   estOrders(); estDraw();
 };
 function estOrders() {
@@ -3732,7 +3732,7 @@ document.addEventListener('click', async e => {
 });
 
 routes.ratecard = async () => {
-  if (!isAdmin()) { location.hash = '#home'; return; }
+  if (!asAdmin('estimates')) { location.hash = '#home'; return; }
   const M = await api('est_meta', { all: 1 }); C.rc = M; renderNav('estimates');
   const unset = M.items.filter(i => +i.active && !(+i.rate)).length;
   view().innerHTML = `<div class="head"><div><h1>Rate card</h1><p>Your rate for each stall component — material, labour and finish included. Sales and production estimates use these. Change any rate when market prices move.</p></div>
