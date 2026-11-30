@@ -263,6 +263,10 @@ function migrate() {
     try { db()->exec('CREATE INDEX zc_devi_dev ON ' . T('device_issues') . ' (device_id)'); } catch (PDOException $e) {}
     set_setting('schema_v', 35);
   }
+  if ($v < 36) {   // extra access admin gives one person: whole sections or single pages, each optionally until a date
+    try { db()->exec('ALTER TABLE ' . T('users') . ' ADD COLUMN grants TEXT'); } catch (PDOException $e) { /* already there */ }
+    set_setting('schema_v', 36);
+  }
 }
 function create_cards_tables() {   // business cards read from photos (and contacts added by hand)
   $sqlite = (cfg()['driver'] ?? 'mysql') === 'sqlite';

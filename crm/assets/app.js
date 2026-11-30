@@ -38,6 +38,7 @@ const userName = id => (B.users.find(u => +u.id === +id) || {}).name || '—';
 function toast(m, err) { const t = $('#toast'); t.textContent = m; t.className = 'toast' + (err ? ' err' : ''); t.hidden = false; clearTimeout(t._t); t._t = setTimeout(() => t.hidden = true, err ? 4500 : 2200); }
 
 async function api(a, data = {}) {
+  if (C.grantPage && data && typeof data === 'object' && !Array.isArray(data) && !data._g) data = { ...data, _g: C.grantPage };   // a page admin switched on for this person
   const r = await fetch('api.php?a=' + a, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF': CSRF }, body: JSON.stringify(data), credentials: 'same-origin' });
   if (r.status === 401) { location.href = 'login.php'; throw new Error('signed out'); }
   let j; try { j = await r.json(); } catch { throw new Error('Server error. Please try again.'); }
@@ -79,7 +80,7 @@ async function upload(entity, id, file) {
   file = await shrinkPhoto(file, entity);
   if (file.size > lim) throw new Error(`${file.name}: too large (${mb(file.size)}). Maximum is ${mb(lim)}.`);
   const fdta = new FormData(); fdta.append('entity', entity); fdta.append('entity_id', id); fdta.append('orig_size', orig); fdta.append('file', file);
-  const r = await fetch('api.php?a=upload', { method: 'POST', headers: { 'X-CSRF': CSRF }, body: fdta, credentials: 'same-origin' });
+  const r = await fetch('api.php?a=upload' + (C.grantPage ? '&_g=' + C.grantPage : ''), { method: 'POST', headers: { 'X-CSRF': CSRF }, body: fdta, credentials: 'same-origin' });
   const j = await r.json().catch(() => ({ error: 'Upload failed' }));
   if (!r.ok || j.error) throw new Error(`${file.name}: ${j.error || 'upload failed'}`);
   return j;
@@ -257,9 +258,10 @@ async function route() {
   if (isAdmin() && ({ leads: 'leadlog', mydesign: 'jobs', myops: 'jobs' })[r.name]) { location.hash = '#' + ({ leads: 'leadlog', mydesign: 'jobs', myops: 'jobs' })[r.name]; return; }
   if (!isAdmin() && MODULE_ONLY[r.name] && !MODULE_ONLY[r.name].some(x => (B.modules || [B.module]).includes(x))) { location.hash = '#home'; return; }
   if (ACC_ROUTES[r.name] && !B.acc) { location.hash = '#home'; return; }
+  C.grantPage = !isAdmin() && GRANT_ROUTE[r.name] && hasGrant(GRANT_ROUTE[r.name]) ? GRANT_ROUTE[r.name] : null;
   renderNav(r.name);
   const fn = routes[r.name] || routes.home;
-  if ((r.name in ADMIN_ONLY) && !isAdmin()) { location.hash = '#home'; return; }
+  if ((r.name in ADMIN_ONLY) && !isAdmin() && !C.grantPage) { location.hash = '#home'; return; }
   if ((r.name in RECORDS_ONLY) && !B.records && !(r.name === 'newclient' && handsOver())) { location.hash = '#home'; return; }
   draftAfterRender();
   try { await fn(r); attStrip(); draftRestore(); } catch (e) { if (e.message !== 'signed out') view().innerHTML = `<div class="alert bad"><b>Could not load this page</b><span class="m">${esc(e.message)}</span></div>`; }
@@ -267,6 +269,10 @@ async function route() {
   let y = 0; if (!C.firstDone) { C.firstDone = 1; try { y = +sessionStorage.getItem('zcrm-y:' + location.hash) || 0; } catch (e) {} }
   window.scrollTo(0, y);
 }
+// admin pages that can be switched on for one person (Team → Access); detail pages count as their list page
+const GRANT_ROUTE = { expocal: 'expocal', expo: 'expocal', leadlog: 'leadlog', lexpo: 'leadlog', jobs: 'jobs', clientlog: 'clientlog', saleslog: 'saleslog', reportlog: 'reportlog', att: 'att', dnq: 'dnq', devices: 'devices' };
+const hasGrant = k => (B.grants || []).some(g => g.k === k);
+const asAdmin = k => isAdmin() || C.grantPage === k;
 const ADMIN_ONLY = { att: 1, invappr: 1, clientlog: 1, saleslog: 1, leadlog: 1, jobs: 1, reportlog: 1, team: 1, formats: 1, settings: 1, dnq: 1 };
 const RECORDS_ONLY = { refs: 1, clients: 1, client: 1, project: 1, newclient: 1, qgen: 1 };
 const ACC_ROUTES = { vdash: 1, vendor: 1, partners: 1, partner: 1, payroll: 1, payemp: 1, acc: 1, entry: 1, jv: 1, invoices: 1, invnew: 1, inv: 1, invappr: 1, claims: 1, topost: 1, books: 1, coa: 1, accset: 1 };
@@ -318,7 +324,7 @@ function tabBar(cur) {
 }
 document.addEventListener('click', e => { if (e.target.closest('#tbMenu')) { e.preventDefault(); e.stopPropagation(); document.body.classList.toggle('menu-open'); } }, true);
 function renderNav(cur) {
-  const map = { qgen: 'clients', jv: 'books', inv: 'invoices', invnew: 'invoices', invd: B.acc ? 'invoices' : 'myinv', acc: isAdmin() ? 'acc' : 'home', client: 'clients', project: 'clients', lexpo: isAdmin() ? 'leadlog' : 'leads', expo: isAdmin() ? 'expocal' : 'myexpos', opsjob: isAdmin() ? 'jobs' : 'myops' };
+  const map = { qgen: 'clients', jv: 'books', inv: 'invoices', invnew: 'invoices', invd: B.acc ? 'invoices' : 'myinv', acc: isAdmin() ? 'acc' : 'home', client: 'clients', project: 'clients', lexpo: asAdmin('leadlog') ? 'leadlog' : 'leads', expo: asAdmin('expocal') ? 'expocal' : 'myexpos', opsjob: isAdmin() ? 'jobs' : 'myops' };
   const on = map[cur] || cur;
   const L = (k, l, b) => `<a href="#${k}" class="${on === k ? 'on' : ''}">${l}${b ? `<span class="badge">${b}</span>` : ''}</a>`;
   $('#nav').innerHTML = isAdmin()
@@ -332,6 +338,8 @@ function renderNav(cur) {
     : `${L('home', 'My dashboard')}${['leads', 'calls'].includes(B.module) ? L('leads', 'Expo data') + L('newclient', '+ New client') + L('contacts', 'Contacts') : B.module === 'design' ? L('mydesign', 'My design jobs') : B.module === 'ops' ? L('myops', 'My production jobs') + L('vendors', 'Vendors') + L('contacts', 'Contacts') + L('myexp', 'My expenses', B.claims_attention || '') : ''}${L('myatt', 'My attendance', B.att_news || '') + L('report', 'Daily report', B.flags || '')}`;
   if (!isAdmin() && B.my_expos_all && !$('#nav a[href="#myexpos"]')) { const first = $('#nav a'); const h = L('myexpos', 'My expos', B.my_expos_n || ''); if (first) first.insertAdjacentHTML('afterend', h); else $('#nav').insertAdjacentHTML('afterbegin', h); }
   if (B.my_leads_all && !$('#nav a[href="#myleads"]')) { const first = $('#nav a'); const h = L('myleads', 'Assigned leads', B.my_leads_n || ''); if (first) first.insertAdjacentHTML('afterend', h); else $('#nav').insertAdjacentHTML('afterbegin', h); }
+  const gp = isAdmin() ? [] : (B.grants || []).filter(g => g.page);
+  if (gp.length) $('#nav').insertAdjacentHTML('beforeend', `<div class="sec">Extra access</div>` + gp.map(g => L(g.k, esc(g.label) + (g.until ? ` <span class="sub" style="font-size:11px">till ${fd(g.until)}</span>` : ''))).join(''));
   if (!isAdmin() && (B.dev_mine || B.dev_ack)) $('#nav').insertAdjacentHTML('beforeend', L('mydevices', 'My office devices', B.dev_ack || ''));
   $('#nav').insertAdjacentHTML('beforeend', `<div class="nav-acc"><div class="sec">${esc(B.me.name)}</div><a href="#account">Account</a><a href="logout.php">Sign out</a></div>`);
   tabBar(cur);
@@ -973,9 +981,9 @@ routes.leads = async () => {
 };
 
 routes.lexpo = async ({ id }) => {
-  const d = await api('lexpo', { id, user_id: isAdmin() ? (C.lxu || '') : '', heat: C.lxh || '' });
+  const d = await api('lexpo', { id, user_id: asAdmin('leadlog') ? (C.lxu || '') : '', heat: C.lxh || '' });
   C.lexpo = d; const x = d.expo;
-  const admin = isAdmin();
+  const admin = asAdmin('leadlog');
   const showNotes = admin ? true : (B.modules || [B.module]).includes('calls');
   const canDel = e => admin || (+e.user_id === +B.me.id && String(e.created_at).slice(0, 10) === B.today);
   const cols = 7 + (showNotes ? 1 : 0) + (admin ? 3 : 0);
@@ -1624,8 +1632,8 @@ routes.myatt = async () => {
 };
 
 routes.att = async r => {
-  const tab = ['today', 'requests', 'month', 'settings'].includes(r.tab) ? r.tab : 'today';
-  const tabs = `<div class="tabs" style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:0 8px">${[['today', 'Today'], ['requests', 'Requests' + (B.att_pending ? ` <span class="badge">${B.att_pending}</span>` : '')], ['month', 'Monthly sheet'], ['settings', 'Settings']].map(([k, l]) => `<a href="#att-0-${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>`;
+  const tab = ['today', 'requests', 'month', ...(isAdmin() ? ['settings'] : [])].includes(r.tab) ? r.tab : 'today';
+  const tabs = `<div class="tabs" style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:0 8px">${[['today', 'Today'], ['requests', 'Requests' + (B.att_pending ? ` <span class="badge">${B.att_pending}</span>` : '')], ['month', 'Monthly sheet'], ...(isAdmin() ? [...(isAdmin() ? [['settings', 'Settings']] : [])] : [])].map(([k, l]) => `<a href="#att-0-${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div>`;
   const head = `<div class="head"><div><h1>Attendance</h1><p>Who checked in, who is late, who is on leave — and requests waiting for you.</p></div></div>${tabs}`;
   if (tab === 'today') {
     const d = await api('att_board', { date: C.attd || '' }); B.att_pending = d.pending; renderNav('att');
@@ -1697,7 +1705,7 @@ function impGuess(headers) {
 async function impRead(file) {
   if (file.size > 15 * 1048576) throw new Error('This file is too large (over 15 MB). Split it into smaller files.');
   const fd = new FormData(); fd.append('file', file);
-  const r = await fetch('api.php?a=sheet_read', { method: 'POST', headers: { 'X-CSRF': CSRF }, body: fd, credentials: 'same-origin' });
+  const r = await fetch('api.php?a=sheet_read' + (C.grantPage ? '&_g=' + C.grantPage : ''), { method: 'POST', headers: { 'X-CSRF': CSRF }, body: fd, credentials: 'same-origin' });
   const d = await r.json().catch(() => ({ error: 'Could not read this file' }));
   if (!r.ok || d.error) throw new Error(d.error || 'Could not read this file');
   const all = d.rows; const hi = Math.max(0, all.findIndex(x => x.c.filter(v => v).length >= 2)); const head = all[hi];
@@ -2767,7 +2775,7 @@ function xpCalWire(f) {
 }
 
 routes.expo = async ({ id }) => {
-  const d = await api('xp_get', { id }), x = d.expo, admin = isAdmin(), mine = d.mine;
+  const d = await api('xp_get', { id }), x = d.expo, admin = asAdmin('expocal'), mine = d.mine;
   const R = C.xrows && +C.xrows.id === +id ? C.xrows : null;   // AI result waiting to be added
   const people = (B.users || []).filter(u => +u.active && +u.id !== +B.me.id || d.people.some(p => +p.user_id === +u.id));
   const deps = [...new Set(people.map(u => u.department || 'Other'))].sort();
@@ -2942,14 +2950,38 @@ routes.myexp = async () => {
 };
 function clCalc() { const f = $('#clform'); if (!f) return; const v = k => +(f.querySelector(`[name=${k}]`).value) || 0; const t = v('rate') * (v('qty') || 1); $('#cl-total').value = inr2(t); $('#cl-grand').value = inr2(t + v('gst')); }
 
+// ---------- TEAM: extra access for one person ----------
+function grantPanel(u) {
+  const g = u.gmap || {}, cat = C.gcat, today = B.today;
+  const row = (k, l) => { const on = k in g, t = g[k] || '', over = t && t < today;
+    return `<div class="row" style="justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap">
+      <label class="row" style="gap:8px;align-items:center;min-width:260px"><input type="checkbox" data-gk="${k}" ${on && !over ? 'checked' : ''}> ${esc(l)}${over ? ' <span class="sub">(ended ' + fd(t) + ')</span>' : ''}</label>
+      <label class="row sub" style="gap:6px;align-items:center">Till <input type="date" data-gt="${k}" value="${over ? '' : esc(t)}" min="${today}" style="width:auto"> <span>(blank = no end)</span></label></div>`; };
+  return `<div class="panel" style="border:2px solid var(--gold,#e0a800)"><h2>Extra access for ${esc(u.name)}</h2>
+   <p class="sub" style="margin-top:0">Their own department stays as it is (${esc(u.department)}). Tick anything extra they should see. Add a “Till” date for temporary cover — it switches off by itself after that day.</p>
+   <h3 style="margin:10px 0 2px">Single pages</h3>${Object.entries(cat.pages).map(([k, l]) => row(k, l)).join('')}
+   <h3 style="margin:14px 0 2px">Whole department menus</h3>${Object.entries(cat.sections).filter(([k]) => k !== modOf(u.department)).map(([k, l]) => row(k, l)).join('')}
+   <div class="row" style="margin-top:12px"><button class="btn" data-grantsave="${u.id}">Save access</button><button class="btn link" data-grantx="1">Cancel</button></div></div>`;
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-grantu],[data-grantsave],[data-grantx]'); if (!b) return;
+  if (b.dataset.grantx) { $('#grant-box').innerHTML = ''; return; }
+  if (b.dataset.grantu) { const u = C.team.users.find(x => +x.id === +b.dataset.grantu); $('#grant-box').innerHTML = grantPanel(u); $('#grant-box').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  const grants = {}; document.querySelectorAll('#grant-box [data-gk]').forEach(c => { if (c.checked) grants[c.dataset.gk] = document.querySelector(`#grant-box [data-gt="${c.dataset.gk}"]`).value || ''; });
+  const r = await act(() => api('user_grants', { id: b.dataset.grantsave, grants }), 'Access saved — they see it when they next open or refresh the CRM').catch(() => null);
+  if (r) { $('#grant-box').innerHTML = ''; refresh(); }
+});
+
 // ---------- TEAM ----------
 routes.team = async () => {
-  const d = await api('users'); const ed = C.editUser ? d.users.find(u => +u.id === +C.editUser) : null;
+  const d = await api('users'); const ed = C.editUser ? d.users.find(u => +u.id === +C.editUser) : null; C.team = d;
+  if (!C.gcat) C.gcat = await api('users', { catalog: 1 });
   const deptOpts = sel => B.departments.map(x => `<option ${x === sel ? 'selected' : ''}>${esc(x)}</option>`).join('');
   view().innerHTML = `
-  <div class="head"><div><h1>Team</h1><p>Only admin sets role and department. The department decides the daily report format.</p></div></div>
+  <div class="head"><div><h1>Team</h1><p>Only admin sets role and department. The department decides the daily report format. Use <b>Access</b> to switch on extra menu items for one person — for good, or till a date (e.g. while someone is on leave).</p></div></div>
+  <div id="grant-box"></div>
   <div class="panel"><div class="tw"><table><tr><th>Name</th><th>Login email</th><th>Designation</th><th>Department</th><th>Access</th><th>Joined</th><th>Status</th><th></th></tr>
-   ${d.users.map(u => `<tr><td><b>${esc(u.name)}</b><div class="sub">${esc(u.phone || '')}</div></td><td>${esc(u.email)}</td><td>${esc(u.designation || '')}</td><td>${esc(u.department)}${(u.extra || []).length ? `<div class="sub">+ ${u.extra.map(esc).join(', ')}</div>` : ''}</td><td>${u.role === 'admin' ? '<span class="pill p-enquiry">admin</span>' : MOD_LABEL[modOf(u.department)]}</td><td class="num">${fd(u.joined_on)}</td><td>${+u.active ? '<span class="pill p-ok">active</span>' : '<span class="pill p-off">disabled</span>'}</td><td class="r" style="white-space:nowrap"><button class="btn ghost sm" data-edituser="${u.id}">Edit</button>${B.acc ? ` <a class="btn ghost sm" href="#payemp-${u.id}">Salary</a>` : ''}</td></tr>`).join('')}</table></div></div>
+   ${d.users.map(u => `<tr><td><b>${esc(u.name)}</b><div class="sub">${esc(u.phone || '')}</div></td><td>${esc(u.email)}</td><td>${esc(u.designation || '')}</td><td>${esc(u.department)}${(u.extra || []).length ? `<div class="sub">+ ${u.extra.map(esc).join(', ')}</div>` : ''}</td><td>${u.role === 'admin' ? '<span class="pill p-enquiry">admin</span>' : MOD_LABEL[modOf(u.department)]}${Object.keys(u.gnow || {}).length ? `<div style="margin-top:4px">${Object.entries(u.gnow).map(([k, t]) => `<span class="pill" style="background:#fff7e0;color:#8a5a00;margin:2px 2px 0 0">+ ${esc(C.gcat ? (C.gcat.pages[k] || C.gcat.sections[k] || k) : k)}${t ? ' · till ' + fd(t) : ''}</span>`).join('')}</div>` : ''}</td><td class="num">${fd(u.joined_on)}</td><td>${+u.active ? '<span class="pill p-ok">active</span>' : '<span class="pill p-off">disabled</span>'}</td><td class="r" style="white-space:nowrap"><button class="btn ghost sm" data-edituser="${u.id}">Edit</button>${u.role !== 'admin' ? ` <button class="btn ghost sm" data-grantu="${u.id}">Access</button>` : ''}${B.acc ? ` <a class="btn ghost sm" href="#payemp-${u.id}">Salary</a>` : ''}</td></tr>`).join('')}</table></div></div>
   <div class="panel"><h2>What each department works on</h2><p class="sub" style="margin-top:0">Decides the screens an employee gets as soon as their login is created. Everyone also has the daily report.</p>
    <div class="tw"><table><tr><th>Department</th><th>Works on</th><th class="r">People</th></tr>${B.departments.map(x => `<tr><td><b>${esc(x)}</b></td><td><select data-deptmod="${esc(x)}" aria-label="${esc(x)} works on">${Object.entries(MOD_LABEL).map(([k, l]) => `<option value="${k}" ${modOf(x) === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td><td class="r num">${d.users.filter(u => u.department === x && +u.active && u.role === 'employee').length}</td></tr>`).join('')}</table></div></div>
   <form class="panel" id="uform"><h2>${ed ? 'Edit ' + esc(ed.name) : 'Create employee login'}</h2>
