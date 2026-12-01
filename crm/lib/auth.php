@@ -43,7 +43,7 @@ const GRANT_PAGES = [
   'att' => ['Attendance (everyone\'s)', ['att_board', 'att_month', 'att_requests', 'dir_detail', 'dir_list'], ['att_decide', 'att_set', 'att_cancel']],
   'dnq' => ['Do-not-quote list', ['clients'], ['dnq', 'client_import']],
   'estimates' => ['Stall cost estimator', ['est_meta', 'est_list', 'est_get'], ['est_save', 'est_del', 'est_rates_save']],
-  'devices' => ['Office devices', ['dev_list'], ['dev_save', 'dev_give', 'dev_return', 'dev_replace', 'dev_undo', 'dev_del', 'dev_status']],
+  'devices' => ['Office devices', ['dev_list'], ['dev_save', 'dev_issue_save', 'dev_give', 'dev_return', 'dev_replace', 'dev_undo', 'dev_del', 'dev_status']],
 ];
 // switched-on grants still in date: ['expocal' => '2026-12-10' or '' (no end), ...]
 // switched-on grants still in date: ['expocal' => ['until' => '2026-12-10' or null, 'edit' => false], ...]  (stored as "until" or {"until":…, "edit":1})

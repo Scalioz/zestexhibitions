@@ -3574,9 +3574,9 @@ routes.devices = async () => {
        <td>${dvPill(x.status)}</td>
        <td>${h ? `<b>${esc(h.user)}</b>${h.user_active ? '' : ' <span class="pill" style="background:#fde8e8;color:#991b1b">left</span>'}<div class="sub">since ${fd(h.issued_on)} · ${esc(d.conds[h.cond_out] || '')}</div>${h.replaces_id ? '<div class="sub">Replacement device</div>' : ''}` : '<span class="sub">—</span>'}</td>
        <td>${h ? dvAck(h) : ''}</td>
-       <td style="white-space:nowrap;text-align:right">${h ? `<button class="btn ghost sm" data-dv="ret:${h.id}">Surrender</button> <button class="btn ghost sm" data-dv="rep:${h.id}">Replace</button>${h.ack_at ? '' : ` <button class="btn link sm" data-dv="undo:${h.id}">Undo</button>`}`
+       <td style="white-space:nowrap;text-align:right">${h ? `<button class="btn ghost sm" data-dv="ret:${h.id}">Surrender</button> <button class="btn ghost sm" data-dv="rep:${h.id}">Replace</button> <button class="btn link sm" data-dv="edit:${x.id}">Edit</button>${h.ack_at ? '' : ` <button class="btn link sm" data-dv="undo:${h.id}">Undo</button>`}`
          : x.status === 'stock' ? `<button class="btn sm" data-dv="give:${x.id}">Give to…</button> <button class="btn link sm" data-dv="edit:${x.id}">Edit</button> <button class="btn link sm" data-dv="${x.history.length ? 'retire' : 'del'}:${x.id}">${x.history.length ? 'Retire' : 'Delete'}</button>`
-         : `<button class="btn link sm" data-dv="back:${x.id}">Back to office</button>`}
+         : `<button class="btn link sm" data-dv="back:${x.id}">Back to office</button> <button class="btn link sm" data-dv="edit:${x.id}">Edit</button>`}
          ${x.history.length ? `<div><button class="btn link sm" data-dv="hist:${x.id}">History (${x.history.length})</button></div>` : ''}</td></tr>
        <tr id="dvh-${x.id}" style="display:none"><td colspan="5" style="background:var(--bg,#f8fafc)">${x.history.map(y => `<div style="padding:4px 0"><b>${esc(y.user)}</b> · given ${fd(y.issued_on)}${y.by ? ' by ' + esc(y.by) : ''} (${esc(d.conds[y.cond_out] || '')})${y.accessories ? ' · with ' + esc(y.accessories) : ''}
          · ${y.ack_at ? 'acknowledged ' + fd(y.ack_at) : 'not acknowledged'}${y.returned_on ? ` · <b>${esc(y.end_label)}</b> ${fd(y.returned_on)}${y.cond_in ? ' (' + esc(d.conds[y.cond_in]) + ')' : ''}${y.return_note ? ' — ' + esc(y.return_note) : ''}` : ' · <b>still with them</b>'}</div>`).join('')}</td></tr>`; }).join('')}</table></div>`
@@ -3598,7 +3598,12 @@ function dvForm(mode, id) {
   const wrap = (t, body, btn, extra = '') => `<form class="panel" data-dvf="${mode}" data-id="${id || ''}"><h3>${t}</h3>${extra}<div class="grid g3">${body}</div><div class="row" style="margin-top:10px"><button class="btn">${btn}</button><button type="button" class="btn link" data-dv="x">Cancel</button></div></form>`;
   if (mode === 'add') box.innerHTML = wrap('Add a device', devFields() + `<label class="f">Already given with (accessories)<input name="accessories" placeholder="e.g. charger, bag"></label><label class="f">Notes<input name="notes"></label>`
     + `<label class="f">Give to (optional)<select name="give_to">${C.dvU('')}</select></label><label class="f">Date given<input type="date" name="issued_on" value="${dvToday()}"></label><label class="f">Condition when given<select name="cond_out">${dvOpts(d.conds, 'new')}</select></label>`, 'Save device');
-  if (mode === 'edit') box.innerHTML = wrap('Edit ' + esc(x.name), devFields(x) + `<label class="f">Accessories<input name="accessories" value="${esc(x.accessories || '')}"></label><label class="f">Notes<input name="notes" value="${esc(x.notes || '')}"></label>`, 'Save');
+  if (mode === 'edit') { const hh = x.holder;
+    box.innerHTML = wrap('Edit ' + esc(x.name), devFields(x) + `<label class="f">Accessories (device)<input name="accessories" value="${esc(x.accessories || '')}"></label><label class="f">Notes<input name="notes" value="${esc(x.notes || '')}"></label>`
+      + (hh ? `<div class="f" style="grid-column:1/-1;margin-top:6px"><b>Hand-over to ${esc(hh.user)}</b>${hh.ack_at ? ' <span class="sub">— changing the date, condition or accessories asks them to acknowledge again</span>' : ''}</div>
+        <input type="hidden" name="h_id" value="${hh.id}"><label class="f">Date given<input type="date" name="h_issued_on" value="${esc(hh.issued_on)}"></label>
+        <label class="f">Condition when given<select name="h_cond_out">${dvOpts(d.conds, hh.cond_out)}</select></label><label class="f">Given with (accessories)<input name="h_accessories" value="${esc(hh.accessories || '')}"></label>
+        <label class="f">Note<input name="h_note" value="${esc(hh.note || '')}"></label>` : ''), 'Save'); }
   if (mode === 'give') box.innerHTML = wrap(`Give ${esc(x.name)} to a team member`, handFields('req'), 'Hand over', '<p class="sub" style="margin-top:0">They will be asked to acknowledge it when they next open the CRM.</p>');
   if (mode === 'ret') box.innerHTML = wrap(`Surrender — ${esc(h.user)} returns ${esc(d.devices.find(v => +v.id === +h.device_id).name)}`, endFields('returned'), 'Record surrender', '<p class="sub" style="margin-top:0">Returned / upgraded goes back to the office. Worn out / damaged is retired. Lost is marked lost.</p>');
   if (mode === 'rep') box.innerHTML = wrap(`Replace ${esc(d.devices.find(v => +v.id === +h.device_id).name)} for ${esc(h.user)}`,
@@ -3641,7 +3646,9 @@ document.addEventListener('submit', async e => {
   const o = Object.fromEntries(new FormData(f));
   if (f.dataset.dvack) { const r = await act(() => api('dev_ack', { id: f.dataset.dvack, agree: o.agree ? 1 : 0 }), 'Thank you — acknowledged').catch(() => null); if (r) refresh(); return; }
   const mode = f.dataset.dvf, id = f.getAttribute('data-id');
-  const call = { add: () => api('dev_save', o), edit: () => api('dev_save', { ...o, id }), give: () => api('dev_give', { ...o, device_id: id }), ret: () => api('dev_return', { ...o, id }), rep: () => api('dev_replace', { ...o, id }) }[mode];
+  const call = { add: () => api('dev_save', o), edit: async () => { const r = await api('dev_save', { ...o, id });
+      if (o.h_id) { const q = await api('dev_issue_save', { id: o.h_id, issued_on: o.h_issued_on, cond_out: o.h_cond_out, accessories: o.h_accessories, note: o.h_note }); if (q.reack) toast('Saved — they will be asked to acknowledge again'); }
+      return r; }, give: () => api('dev_give', { ...o, device_id: id }), ret: () => api('dev_return', { ...o, id }), rep: () => api('dev_replace', { ...o, id }) }[mode];
   const r = await act(call, { add: 'Device added', edit: 'Saved', give: 'Handed over — waiting for acknowledgement', ret: 'Surrender recorded', rep: 'Replacement given' }[mode]).catch(() => null);
   if (r) { $('#dv-form').innerHTML = ''; refresh(); }
 });

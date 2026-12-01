@@ -57,6 +57,17 @@ case 'dev_save':   // admin: add / edit a device
   if (!empty($in['give_to'])) dev_hand(dev_row($id), $in['give_to'], $in);   // add and hand over in one go
   out(['id' => $id]);
 
+case 'dev_issue_save':   // admin: correct a hand-over (date, condition, accessories, note)
+  need_admin();
+  tx(); $iss = dev_issue($in['id'] ?? 0);
+  $row = ['issued_on' => d($in['issued_on'] ?? null) ?? $iss['issued_on'], 'cond_out' => isset(DEV_COND[$in['cond_out'] ?? '']) ? $in['cond_out'] : $iss['cond_out'],
+    'accessories' => s($in['accessories'] ?? null, 300), 'note' => s($in['note'] ?? null, 1000)];
+  if ($iss['returned_on'] && $row['issued_on'] > $iss['returned_on']) fail('The date given cannot be after the date it was taken back.');
+  // the employee confirmed what they received — if that changes, they confirm again
+  $reack = $iss['ack_at'] && ($row['issued_on'] !== $iss['issued_on'] || $row['cond_out'] !== $iss['cond_out'] || (string) $row['accessories'] !== (string) $iss['accessories']) && !$iss['returned_on'];
+  if ($reack) $row += ['ack_at' => null, 'ack_ip' => null];
+  upd('device_issues', $iss['id'], $row); out(['ok' => true, 'reack' => $reack]);
+
 case 'dev_give':   // admin: hand a device in the office to a team member
   need_admin();
   tx(); lock_row('devices', $in['device_id'] ?? 0); $dev = dev_row($in['device_id'] ?? 0);
