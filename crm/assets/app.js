@@ -2659,6 +2659,26 @@ function xpRowsPreview(rows, have) {
    <div class="row" style="margin-top:10px"><button class="btn" id="xr-add">+ Add ticked exhibitors to this expo</button><button class="btn ghost" id="xr-cancel">Discard</button></div></div>`;
 }
 
+// weekly re-reading of expo listing pages (runs from the server's cron job)
+async function xwDraw() {
+  const box = $('#xw-box'); if (!box) return; const w = await api('xp_watch'); const S = w.summary;
+  box.innerHTML = `<div class="ph"><h2>🔁 Weekly auto-check <span class="sub">(${w.pages.length} page${w.pages.length === 1 ? '' : 's'})</span></h2>
+     <button class="btn ghost sm" id="xw-now" ${w.running ? 'disabled' : ''}>${w.running ? `Checking… ${w.left} page${w.left === 1 ? '' : 's'} left` : 'Check now'}</button></div>
+   <p class="sub" style="margin-top:0">Every Monday the CRM re-reads these events pages with the AI: new expos are added with a 🆕 tag, changed dates are moved, and admin gets a WhatsApp / email.
+    Pages that list 2 or more expos are added here by themselves when you read them.</p>
+   ${!w.cron_ok ? `<div class="alert warn"><b>The automatic run is not switched on yet</b><span class="m">${w.cron ? 'The server’s cron job last ran ' + esc(w.cron) + '.' : 'The server’s cron job has never run.'} Set it up once in Hostinger → Advanced → Cron Jobs (ask Claude for the steps). Until then nothing is checked by itself.</span></div>` : ''}
+   ${!w.ai ? '<div class="alert warn"><b>AI key missing</b><span class="m">Add it in Settings → Business card reading.</span></div>' : ''}
+   <div class="row" style="gap:18px;flex-wrap:wrap;margin-bottom:8px"><span><span class="sub">Next check:</span> <b>${esc(fd(w.next.slice(0, 10)))} ${esc(w.next.slice(11))}</b></span>
+    ${S ? `<span><span class="sub">Last check ${esc(fd(S.at.slice(0, 10)))}:</span> <b>${S.new} new</b>, ${S.moved} date change${S.moved === 1 ? '' : 's'}${S.errors ? `, <span style="color:#b45309">${S.errors} page${S.errors === 1 ? '' : 's'} could not be read</span>` : ''}</span>` : ''}</div>
+   ${w.pages.length ? `<div class="tw"><table><tr><th>Page</th><th>Last checked</th><th class="r">Expos on page</th><th class="r">New last time</th><th></th></tr>
+    ${w.pages.map(p => `<tr><td style="max-width:520px;word-break:break-all"><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url)}</a>${p.err ? `<div class="sub" style="color:#b45309">⚠ ${esc(p.err)}</div>` : ''}</td>
+     <td class="num">${p.last ? esc(fd(p.last.slice(0, 10))) : '<span class="sub">not yet</span>'}</td><td class="r num">${p.found ?? '—'}</td><td class="r num">${p.new ?? '—'}</td>
+     <td class="r"><button class="btn link sm" data-xwdel="${esc(p.url)}" title="Stop checking this page">✕</button></td></tr>`).join('')}</table></div>` : '<p class="sub">No pages yet. Read an events page with “Add expos from web links”, or add one below.</p>'}
+   <div class="row" style="gap:8px;margin-top:10px"><input id="xw-url" placeholder="https://… an events calendar page to check every week" style="flex:1;min-width:260px"><button class="btn ghost" id="xw-add">+ Watch this page</button></div>`;
+  $('#xw-add').onclick = async () => { if (await act(() => api('xp_watch_add', { url: $('#xw-url').value }), 'Added — checked every week').catch(() => null)) xwDraw(); };
+  $('#xw-now').onclick = async () => { if (await act(() => api('xp_watch_now', {}), w.cron_ok ? 'Started — it runs within 5 minutes, one page at a time' : 'Queued — it runs once the cron job is set up').catch(() => null)) xwDraw(); };
+  box.querySelectorAll('[data-xwdel]').forEach(b => b.onclick = async () => { if (!confirm('Stop checking this page every week?')) return; if (await act(() => api('xp_watch_del', { url: b.dataset.xwdel }), 'Removed').catch(() => null)) xwDraw(); });
+}
 const XP_FOCUS = { go: '<span class="pill" style="background:#dcfce7;color:#166534">🎯 Attempting</span>', skip: '<span class="pill" style="background:#eee;color:#666">⛔ Not attempting</span>' };
 const XP_FOCUS_ROW = { go: 'background:#effbf3;box-shadow:inset 4px 0 0 #16a34a', skip: 'opacity:.5;background:#f6f6f6' };
 const xpFocusOpts = v => [['', '— decide —'], ['go', '🎯 Attempting'], ['skip', '⛔ Not attempting']].map(([k, l]) => `<option value="${k}" ${(v || '') === k ? 'selected' : ''}>${l}</option>`).join('');
@@ -2671,8 +2691,9 @@ routes.expocal = async () => {
   if (location.hash.startsWith('#expocal-paste')) { C.xadd = { mode: 'paste', src: new URLSearchParams(location.search).get('src') || '', fromBm: 1, text: '' }; history.replaceState(null, '', location.pathname + '#expocal'); }
   const A = C.xadd;   // the "add from links" panel state
   const cityN = {}; d.expos.forEach(x => { const c = xpCityGroup(x); cityN[c] = (cityN[c] || 0) + 1; });
-  const fN = { go: 0, skip: 0, none: 0 }; d.expos.forEach(x => fN[x.focus || 'none']++);
-  const list = d.expos.filter(x => (!f.city || xpCityGroup(x) === f.city) && (!f.focus || (x.focus || 'none') === f.focus));
+  const isNew = x => !x.focus && x.found_auto && (Date.now() - new Date(x.found_auto.replace(' ', 'T')).getTime()) < 21 * 864e5;
+  const fN = { go: 0, skip: 0, none: 0, new: 0 }; d.expos.forEach(x => { fN[x.focus || 'none']++; if (isNew(x)) fN.new++; });
+  const list = d.expos.filter(x => (!f.city || xpCityGroup(x) === f.city) && (!f.focus || (f.focus === 'new' ? isNew(x) : (x.focus || 'none') === f.focus)));
   const byM = new Map(); list.forEach(x => { const k = x.edate ? x.edate.slice(0, 7) : 'zz'; if (!byM.has(k)) byM.set(k, []); byM.get(k).push(x); });
   const months = [...byM.entries()].sort((a, b) => f.when === 'past' ? (a[0] === 'zz' ? 1 : b[0] === 'zz' ? -1 : b[0].localeCompare(a[0])) : a[0].localeCompare(b[0]));
   C.xopen = C.xopen || new Set(); const open = new Set(C.xopen); if (!open.size && months.length) open.add(months[0][0]);
@@ -2706,16 +2727,18 @@ routes.expocal = async () => {
     ${[['', 'All cities', d.expos.length], ...XP_CITIES.map(([c]) => [c, c, cityN[c] || 0]), ['Other', 'Other cities', cityN.Other || 0]].filter(([k, , n]) => !k || n || f.city === k)
       .map(([k, l, n]) => `<button type="button" class="btn sm ${(f.city || '') === k ? '' : 'ghost'}" data-xcity="${esc(k)}">${esc(l)} <span style="opacity:.7">${n}</span></button>`).join('')}</div>
    <div class="row" style="gap:6px;margin:-4px 0 12px;flex-wrap:wrap"><span class="sub" style="margin-right:2px"><b>Plan</b></span>
-    ${[['', 'All', d.expos.length], ['go', '🎯 Attempting', fN.go], ['skip', '⛔ Not attempting', fN.skip], ['none', 'Not decided', fN.none]].map(([k, l, n]) => `<button type="button" class="btn sm ${(f.focus || '') === k ? '' : 'ghost'}" data-xfoc="${k}">${l} <span style="opacity:.7">${n}</span></button>`).join('')}</div>
+    ${[['', 'All', d.expos.length], ['go', '🎯 Attempting', fN.go], ['skip', '⛔ Not attempting', fN.skip], ['none', 'Not decided', fN.none], ...(fN.new ? [['new', '🆕 New this week', fN.new]] : [])].map(([k, l, n]) => `<button type="button" class="btn sm ${(f.focus || '') === k ? '' : 'ghost'}" data-xfoc="${k}">${l} <span style="opacity:.7">${n}</span></button>`).join('')}</div>
    ${list.length ? months.map(([mk, rows]) => `<details class="xmon" data-xmon="${mk}" ${open.has(mk) ? 'open' : ''}><summary><span class="xm-name">${mk === 'zz' ? 'Dates not known yet' : xpMonth(mk)}</span><span class="pill p-enquiry">${rows.length} expo${rows.length === 1 ? '' : 's'}</span>${rows.some(x => x.focus === 'go') ? `<span class="pill" style="background:#dcfce7;color:#166534">🎯 ${rows.filter(x => x.focus === 'go').length} attempting</span>` : ''}
      <span class="sub">${[...new Set(rows.map(xpCity))].slice(0, 6).map(esc).join(' · ')}</span></summary>
      <div class="tw"><table><tr><th>Expo</th><th>Dates</th><th>City · venue</th><th>Industry / sector</th><th class="r">Exhibitors</th><th>Assigned to</th><th>Plan</th></tr>
-     ${rows.map(x => `<tr class="click" data-go="expo-${x.id}" style="${XP_FOCUS_ROW[x.focus] || ''}"><td>${x.focus === 'go' ? '🎯 ' : ''}<b>${esc(x.name)}</b> ${xpWhen(x)}${x.organiser ? `<div class="sub">${esc(x.organiser)}</div>` : ''}</td><td class="num" style="white-space:nowrap">${xpDates(x)}</td>
+     ${rows.map(x => `<tr class="click" data-go="expo-${x.id}" style="${XP_FOCUS_ROW[x.focus] || ''}"><td>${x.focus === 'go' ? '🎯 ' : ''}<b>${esc(x.name)}</b> ${isNew(x) ? '<span class="pill" style="background:#fff3c4;color:#8a5a00">🆕 New</span> ' : ''}${xpWhen(x)}${x.organiser ? `<div class="sub">${esc(x.organiser)}</div>` : ''}</td><td class="num" style="white-space:nowrap">${xpDates(x)}</td>
       <td><b style="font-weight:600">${esc(xpCity(x))}</b><div class="sub">${esc([x.venue, x.halls].filter(Boolean).join(' · '))}</div></td><td style="max-width:260px">${x.industry ? esc(x.industry) : '<span class="sub">—</span>'}</td>
       <td class="r num">${x.exhibitors || (x.lists ? '<span class="sub">list added</span>' : '—')}</td><td>${x.people.length ? x.people.map(p => `<span class="chip" style="margin:1px">${p.done ? '✓ ' : ''}${esc(p.name)}</span>`).join(' ') : '<span class="sub">—</span>'}</td>
       <td>${asAdmin('expocal') ? `<select data-xfocus="${x.id}" style="width:auto;padding:5px 6px;font-size:13px">${xpFocusOpts(x.focus)}</select>` : (XP_FOCUS[x.focus] || '<span class="sub">—</span>')}</td></tr>`).join('')}</table></div></details>`).join('')
    : blank(f.q || f.city ? 'No expo matches this filter.' : 'No expos here yet. Use “Add expos from web links” to bring them in.')}
-   <p class="sub">This is the same expo list used on orders and in Expo data, so expos typed there show up here too.</p></div>`;
+   <p class="sub">This is the same expo list used on orders and in Expo data, so expos typed there show up here too.</p></div>
+  ${asAdmin('expocal') ? '<div class="panel" id="xw-box"><h2>🔁 Weekly auto-check</h2><p class="sub">Loading…</p></div>' : ''}`;
+  if (asAdmin('expocal')) xwDraw();
   $('#xa-open').onclick = () => { C.xadd = C.xadd ? null : { mode: 'links' }; refresh(); };
   if (!A) { xpCalWire(f); return; }
   $('#xa-x').onclick = () => { C.xadd = null; refresh(); };

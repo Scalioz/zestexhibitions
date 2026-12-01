@@ -297,6 +297,10 @@ function migrate() {
     try { db()->exec('ALTER TABLE ' . T('expos') . ' ADD COLUMN focus_by INT'); } catch (PDOException $e) {}
     set_setting('schema_v', 39);
   }
+  if ($v < 40) {   // expos the weekly page check found by itself (shown as 🆕 until someone decides)
+    try { db()->exec('ALTER TABLE ' . T('expos') . ' ADD COLUMN found_auto DATETIME'); } catch (PDOException $e) {}
+    set_setting('schema_v', 40);
+  }
 }
 function create_cards_tables() {   // business cards read from photos (and contacts added by hand)
   $sqlite = (cfg()['driver'] ?? 'mysql') === 'sqlite';
