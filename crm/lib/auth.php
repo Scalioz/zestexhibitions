@@ -34,7 +34,7 @@ const GRANT_SECTIONS = ['records' => 'Sales — clients & orders', 'leads' => 'D
 // [label, actions that only read (always allowed with the page), actions that change things (only with “Can edit”)]
 // without “Can edit” the person sees the whole page but changes only what they could change anyway (their own entries)
 const GRANT_PAGES = [
-  'expocal' => ['Expo calendar', ['xp_list', 'xp_get', 'xp_rows', 'xp_watch'], ['xp_watch_add', 'xp_watch_del', 'xp_watch_now', 'xp_save', 'xp_fetch', 'xp_extract', 'xp_update', 'xp_del', 'xp_assign', 'xp_done', 'xp_link_add', 'xp_link_del', 'xp_rows_add', 'xp_src', 'upload', 'file_del', 'sheet_read']],
+  'expocal' => ['Expo calendar', ['xp_list', 'xp_get', 'xp_rows', 'xp_watch', 'xp_dupes'], ['expo_merge', 'xp_watch_add', 'xp_watch_del', 'xp_watch_now', 'xp_save', 'xp_fetch', 'xp_extract', 'xp_update', 'xp_del', 'xp_assign', 'xp_done', 'xp_link_add', 'xp_link_del', 'xp_rows_add', 'xp_src', 'upload', 'file_del', 'sheet_read']],
   'leadlog' => ['Expo data log', ['lexpos', 'lexpo'], ['lexpo_save', 'expo_save', 'expo_del', 'expo_merge', 'lead_assign', 'lead_heat', 'lead_import', 'lead_bulk', 'lead_add', 'lead_update', 'lead_del', 'lead_follow', 'sheet_read', 'upload', 'file_del']],
   'jobs' => ['Design & production board', ['jobs_board', 'design_jobs', 'ops_jobs', 'ops_job'], ['design_save', 'design_source', 'ops_save']],
   'clientlog' => ['Client log', ['client_log', 'client_full'], []],

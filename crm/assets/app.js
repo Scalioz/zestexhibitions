@@ -2659,6 +2659,25 @@ function xpRowsPreview(rows, have) {
    <div class="row" style="margin-top:10px"><button class="btn" id="xr-add">+ Add ticked exhibitors to this expo</button><button class="btn ghost" id="xr-cancel">Discard</button></div></div>`;
 }
 
+// look-alike expos ("HPCI India" / "HPCI India 2027", same dates): keep one, merge the rest into it
+async function xdDraw() {
+  const box = $('#xd-box'); box.innerHTML = '<div class="panel"><p class="sub">Looking for duplicates…</p></div>';
+  const d = await api('xp_dupes'); const dt = x => x.edate ? fd(x.edate) + (x.end_date && x.end_date !== x.edate ? ' – ' + fd(x.end_date) : '') : 'no date';
+  box.innerHTML = `<div class="panel" style="border:2px solid var(--gold,#e0a800)"><div class="ph"><h2>🔍 Possible duplicate expos <span class="sub">(${d.groups.length})</span></h2><button class="btn link" id="xd-close">Close ✕</button></div>
+   ${d.groups.length ? `<p class="sub" style="margin-top:0">Same expo under slightly different names. Pick the one to keep — the others are merged into it: their expo data, exhibitor rows, people assigned, files and links all move across, and empty details are filled in.</p>
+    ${d.groups.map((g, gi) => `<div style="border-top:1px solid var(--line);padding:10px 0">${g.map((x, i) => `<label class="row" style="gap:8px;align-items:flex-start;padding:3px 0">
+       <input type="radio" name="xd-${gi}" value="${x.id}" ${i === 0 ? 'checked' : ''} style="margin-top:4px"><span><b>${esc(x.name)}</b> <span class="sub">· ${dt(x)} · ${esc([x.venue, x.city].filter(Boolean).join(', ') || '—')}${x.organiser ? ' · ' + esc(x.organiser) : ''}</span>
+       <div class="sub">${+x.n_rows} expo data entr${+x.n_rows === 1 ? 'y' : 'ies'} · ${+x.n_people} assigned${x.focus ? ' · ' + (x.focus === 'go' ? '🎯 attempting' : '⛔ not attempting') : ''}</div></span></label>`).join('')}
+      <div class="row" style="gap:8px;margin-top:6px"><button class="btn sm" data-xdm="${gi}">Merge — keep the ticked one</button><button class="btn link sm" data-xdskip="${gi}">Not duplicates</button></div></div>`).join('')}`
+    : '<p class="sub" style="margin:0">No duplicates found. 👍</p>'}</div>`;
+  $('#xd-close').onclick = () => { box.innerHTML = ''; };
+  box.querySelectorAll('[data-xdskip]').forEach(b => b.onclick = () => b.closest('div[style*="border-top"]').remove());
+  box.querySelectorAll('[data-xdm]').forEach(b => b.onclick = async () => {
+    const gi = +b.dataset.xdm, g = d.groups[gi], keep = +box.querySelector(`input[name="xd-${gi}"]:checked`).value, rest = g.filter(x => +x.id !== keep);
+    if (!confirm(`Merge ${rest.map(x => '“' + x.name + '”').join(', ')} into “${g.find(x => +x.id === keep).name}”? This cannot be undone.`)) return;
+    for (const x of rest) { const r = await api('expo_merge', { id: x.id, into: keep }).catch(e => { toast(e.message || 'Could not merge', true); return null; }); if (!r) return; }
+    toast('Merged'); refresh().then(() => xdDraw()); });
+}
 // weekly re-reading of expo listing pages (runs from the server's cron job)
 async function xwDraw() {
   const box = $('#xw-box'); if (!box) return; const w = await api('xp_watch'); const S = w.summary;
@@ -2698,7 +2717,8 @@ routes.expocal = async () => {
   const months = [...byM.entries()].sort((a, b) => f.when === 'past' ? (a[0] === 'zz' ? 1 : b[0] === 'zz' ? -1 : b[0].localeCompare(a[0])) : a[0].localeCompare(b[0]));
   C.xopen = C.xopen || new Set(); const open = new Set(C.xopen); if (!open.size && months.length) open.add(months[0][0]);
   view().innerHTML = `<div class="head"><div><h1>Expo calendar</h1><p>Major expos to target. Paste expo web links and the AI fills in the name, venue, dates and halls. Open an expo to add its exhibitor list and assign it to the team.</p></div>
-   <div class="row"><button class="btn" id="xa-open">✨ Add expos from web links</button></div></div>
+   <div class="row"><button class="btn" id="xa-open">✨ Add expos from web links</button>${asAdmin('expocal') ? '<button class="btn ghost" id="xd-open">🔍 Find duplicates</button>' : ''}</div></div>
+   <div id="xd-box"></div>
   ${A ? `<div class="panel" style="border-color:var(--gold)"><div class="ph"><h2>Add expos from web links</h2><button type="button" class="btn link sm" id="xa-x">Close ✕</button></div>
    <div class="tabs" style="margin-bottom:12px"><a href="#expocal" data-xamode="links" class="${A.mode !== 'paste' ? 'on' : ''}">Web links</a><a href="#expocal" data-xamode="paste" class="${A.mode === 'paste' ? 'on' : ''}">Paste page text</a></div>
    ${A.fromBm && !A.text ? '<div class="inset" style="display:flex;gap:10px;align-items:center;margin-bottom:10px"><span class="xspin"></span><span>Waiting for the page from your <b>⭐ Send to Zest CRM</b> bookmark… keep the expo page tab open. If nothing comes in 30 seconds, go to that page, press Ctrl+A then Ctrl+C, and paste below.</span></div>' : ''}
@@ -2739,6 +2759,7 @@ routes.expocal = async () => {
    <p class="sub">This is the same expo list used on orders and in Expo data, so expos typed there show up here too.</p></div>
   ${asAdmin('expocal') ? '<div class="panel" id="xw-box"><h2>🔁 Weekly auto-check</h2><p class="sub">Loading…</p></div>' : ''}`;
   if (asAdmin('expocal')) xwDraw();
+  if ($('#xd-open')) $('#xd-open').onclick = () => xdDraw();
   $('#xa-open').onclick = () => { C.xadd = C.xadd ? null : { mode: 'links' }; refresh(); };
   if (!A) { xpCalWire(f); return; }
   $('#xa-x').onclick = () => { C.xadd = null; refresh(); };

@@ -179,6 +179,27 @@ function xp_rows_parse($text) {
   return $out;
 }
 // Fills empty details of an expo already in the list; returns [id, 'new' | 'updated' | 'same']
+// the "core" of an expo name, so "HPCI India 2027" = "HPCI India" = "hpci-india" and "LogiMAT India 2027" = "Logimat India"
+function xp_key($name) {
+  $n = mb_strtolower(trim((string) $name));
+  $n = preg_replace('/\b(19|20)\d{2}\b|\b\d{1,2}(st|nd|rd|th)\b/u', ' ', $n);                  // years, "12th"
+  $n = preg_replace('/[^\p{L}\p{N}]+/u', ' ', $n);
+  $k = trim(preg_replace('/\b(the|india|indian|international|intl|expo|exhibition|exhibitions|fair|trade|show|edition)\b/u', ' ', $n));
+  $k = preg_replace('/\s+/', ' ', $k);
+  return $k !== '' ? $k : preg_replace('/\s+/', ' ', trim($n));
+}
+// is this expo already in the calendar? same core name and dates within a week (or one has no date)
+function xp_find($name, $start = null, $days = 7) {
+  $k = xp_key($name); if ($k === '') return null;
+  static $all = null; if ($all === null || !empty($GLOBALS['XP_FIND_FRESH'])) { $all = all('SELECT id, name, edate, end_date, city FROM ' . T('expos')); $GLOBALS['XP_FIND_FRESH'] = 0; }
+  $best = null; $bd = PHP_INT_MAX;
+  foreach ($all as $e) {
+    if (xp_key($e['name']) !== $k) continue;
+    if (!$start || !$e['edate']) { $dd = 999; } else { $dd = abs(strtotime($e['edate']) - strtotime($start)) / 86400; if ($dd > $days) continue; }
+    if ($dd < $bd) { $best = $e; $bd = $dd; }
+  }
+  return $best;
+}
 function xp_upsert($x) {
   global $MID;
   $d = ['name' => s($x['name'] ?? null, 200), 'venue' => s($x['venue'] ?? null, 200), 'city' => s($x['city'] ?? null, 80), 'country' => s($x['country'] ?? null, 60),
@@ -187,13 +208,13 @@ function xp_upsert($x) {
     'source_url' => xp_url($x['source_url'] ?? '')];
   if (!$d['name']) return [0, 'skip'];
   if ($d['end_date'] && $d['edate'] && $d['end_date'] < $d['edate']) $d['end_date'] = null;
-  $ex = $d['edate'] ? one('SELECT * FROM ' . T('expos') . ' WHERE LOWER(name) = LOWER(?) AND (edate = ? OR edate IS NULL) ORDER BY edate DESC', [$d['name'], $d['edate']])
-                    : one('SELECT * FROM ' . T('expos') . ' WHERE LOWER(name) = LOWER(?) ORDER BY edate DESC', [$d['name']]);
+  $f = xp_find($d['name'], $d['edate']); $ex = $f ? one('SELECT * FROM ' . T('expos') . ' WHERE id = ?', [$f['id']]) : null;
   if ($ex) {
     $fill = []; foreach ($d as $k => $v) if ($k !== 'name' && $v !== null && (string) ($ex[$k] ?? '') === '') $fill[$k] = $v;
     if ($fill) { upd('expos', $ex['id'], $fill + ['updated_at' => now()]); return [(int) $ex['id'], 'updated']; }
     return [(int) $ex['id'], 'same'];
   }
+  $GLOBALS['XP_FIND_FRESH'] = 1;
   return [ins('expos', array_filter($d, fn($v) => $v !== null) + ['name' => $d['name'], 'created_by' => $MID, 'created_at' => now()]), 'new'];
 }
 function xp_people($eid) {

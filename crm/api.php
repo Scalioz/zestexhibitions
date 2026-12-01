@@ -1486,7 +1486,13 @@ case 'expo_merge':   // admin: two names for the same expo — keep one, move ev
   tx();
   q('UPDATE ' . T('projects') . ' SET expo = ? WHERE LOWER(TRIM(expo)) = LOWER(TRIM(?))', [$b['name'], $a['name']]);
   q('UPDATE ' . T('leads') . ' SET expo_id = ? WHERE expo_id = ?', [$b['id'], $a['id']]);
-  $fill = array_filter(['edate' => $b['edate'] ? null : $a['edate'], 'end_date' => $b['end_date'] ? null : $a['end_date'], 'city' => $b['city'] ? null : $a['city'], 'venue' => $b['venue'] ? null : $a['venue'], 'website' => $b['website'] ? null : $a['website']]);
+  // people assigned, links and files come along too (a person already on the kept expo is not doubled)
+  foreach (all('SELECT * FROM ' . T('expo_assign') . ' WHERE expo_id = ?', [$a['id']]) as $as) {
+    if (val('SELECT COUNT(*) FROM ' . T('expo_assign') . ' WHERE expo_id = ? AND user_id = ?', [$b['id'], $as['user_id']])) q('DELETE FROM ' . T('expo_assign') . ' WHERE id = ?', [$as['id']]);
+    else upd('expo_assign', $as['id'], ['expo_id' => $b['id']]); }
+  foreach (['expo_links'] as $tb) { try { q('UPDATE ' . T($tb) . ' SET expo_id = ? WHERE expo_id = ?', [$b['id'], $a['id']]); } catch (PDOException $e) {} }
+  q('UPDATE ' . T('files') . " SET entity_id = ? WHERE entity = 'expo' AND entity_id = ?", [$b['id'], $a['id']]);
+  $fill = []; foreach (['edate', 'end_date', 'city', 'venue', 'website', 'country', 'halls', 'organiser', 'industry', 'list_url', 'description', 'source_url', 'focus'] as $f) if (array_key_exists($f, $a) && trim((string) ($b[$f] ?? '')) === '' && trim((string) ($a[$f] ?? '')) !== '') $fill[$f] = $a[$f];
   if ($fill) upd('expos', $b['id'], $fill);
   q('DELETE FROM ' . T('expos') . ' WHERE id = ?', [$a['id']]);
   db()->commit(); out(['ok' => true]);

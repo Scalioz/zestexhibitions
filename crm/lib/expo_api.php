@@ -38,8 +38,8 @@ case 'xp_extract':   // one part of page text → expos found
     if ($cf = mb_substr(trim((string) ($x['conference'] ?? '')), 0, 300)) $row['description'] = trim($row['description'] . ' Alongside: ' . $cf . '.');
     if (preg_match('/\b(conference|summit|symposium|seminar|webinar|conclave|awards?)\b/i', $row['name']) && !preg_match('/\b(expo|exhibition|fair|show|mela|exhibitions?)\b/i', $row['name'])) continue;   // safety net: conference-only events
     $row['website'] = xp_url($row['website']) ?? ''; $row['exhibitor_list_url'] = xp_url($row['exhibitor_list_url']) ?? '';
-    $ex = $row['start_date'] ? val('SELECT id FROM ' . T('expos') . ' WHERE LOWER(name) = LOWER(?) AND (edate = ? OR edate IS NULL)', [$row['name'], $row['start_date']]) : val('SELECT id FROM ' . T('expos') . ' WHERE LOWER(name) = LOWER(?)', [$row['name']]);
-    $out[] = $row + ['source_url' => $url === 'pasted text' ? '' : $url, 'existing_id' => $ex ? (int) $ex : null];
+    $ex = xp_find($row['name'], $row['start_date'] ?: null);   // same expo even if named a little differently ("HPCI India" / "HPCI India 2027")
+    $out[] = $row + ['source_url' => $url === 'pasted text' ? '' : $url, 'existing_id' => $ex ? (int) $ex['id'] : null, 'existing_name' => $ex && $ex['name'] !== $row['name'] ? $ex['name'] : null];
   }
   $more = [];
   foreach (array_slice((array) ($d['other_pages'] ?? []), 0, 12) as $m) { $u = xp_url(((array) $m)['url'] ?? ''); if ($u && $u !== $url) $more[$u] = ['url' => $u, 'title' => mb_substr(trim((string) (((array) $m)['title'] ?? '')), 0, 120)]; }
@@ -67,6 +67,18 @@ case 'xp_watch_del':
   need_admin(); $p = xpw_pages(); unset($p[(string) ($in['url'] ?? '')]); set_setting('xp_watch', $p); out(['ok' => true]);
 case 'xp_watch_now':   // start a round at the next cron run (within ~5 minutes)
   need_admin(); $st = xpw_state(); if ($st['run']) fail('A check is already running.'); $st['next'] = date('Y-m-d H:i'); set_setting('xp_watch_run', $st); out(['ok' => true]);
+
+case 'xp_dupes':   // look-alike expos: same core name, dates within a week
+  need_admin();
+  $rows = all('SELECT e.id, e.name, e.edate, e.end_date, e.city, e.venue, e.organiser, e.focus, (SELECT COUNT(*) FROM ' . T('leads') . ' l WHERE l.expo_id = e.id) AS n_rows, (SELECT COUNT(*) FROM ' . T('expo_assign') . ' a WHERE a.expo_id = e.id) AS n_people FROM ' . T('expos') . ' e ORDER BY e.edate, e.id');
+  $by = []; foreach ($rows as $r) $by[xp_key($r['name'])][] = $r;
+  $groups = [];
+  foreach ($by as $k => $list) { if (count($list) < 2) continue;
+    $used = [];
+    foreach ($list as $i => $a) { if (isset($used[$i])) continue; $g = [$a];
+      foreach ($list as $j => $b) if ($j > $i && !isset($used[$j]) && (!$a['edate'] || !$b['edate'] || abs(strtotime($a['edate']) - strtotime($b['edate'])) <= 7 * 86400)) { $g[] = $b; $used[$j] = 1; }
+      if (count($g) > 1) $groups[] = $g; } }
+  out(['groups' => $groups]);
 
 case 'xp_list':
   need_admin();

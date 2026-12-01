@@ -41,12 +41,12 @@ function xpw_apply($x) {
   $s = xp_date($x['start_date'] ?? ''); $e = xp_date($x['end_date'] ?? '');
   if (($e ?: $s) && ($e ?: $s) < today()) return ['past', 0];
   // same expo with new dates: same name, dates within ~5 months of each other → move it instead of adding a copy
-  if ($s && !val('SELECT id FROM ' . T('expos') . ' WHERE LOWER(name) = LOWER(?) AND edate = ?', [$x['name'], $s])) {
-    $o = one('SELECT * FROM ' . T('expos') . ' WHERE LOWER(name) = LOWER(?) AND edate IS NOT NULL AND edate >= ? ORDER BY edate LIMIT 1', [$x['name'], today()]);
-    if ($o && abs(strtotime($o['edate']) - strtotime($s)) <= 150 * 86400) {
+  if ($s && !xp_find($x['name'], $s)) {
+    $f = xp_find($x['name'], $s, 150); $o = $f && $f['edate'] && $f['edate'] >= today() ? one('SELECT * FROM ' . T('expos') . ' WHERE id = ?', [$f['id']]) : null;
+    if ($o) {
       upd('expos', $o['id'], ['edate' => $s, 'end_date' => $e && $e >= $s ? $e : null, 'updated_at' => now(),
         'description' => trim(($o['description'] ?? '') . ' [Dates changed ' . date('d M Y') . ': was ' . date('d M', strtotime($o['edate'])) . ']')]);
-      return ['moved', (int) $o['id']];
+      $GLOBALS['XP_FIND_FRESH'] = 1; return ['moved', (int) $o['id']];
     }
   }
   [$id, $how] = xp_upsert($x);
