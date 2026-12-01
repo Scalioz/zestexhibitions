@@ -2659,13 +2659,20 @@ function xpRowsPreview(rows, have) {
    <div class="row" style="margin-top:10px"><button class="btn" id="xr-add">+ Add ticked exhibitors to this expo</button><button class="btn ghost" id="xr-cancel">Discard</button></div></div>`;
 }
 
+const XP_FOCUS = { go: '<span class="pill" style="background:#dcfce7;color:#166534">🎯 Attempting</span>', skip: '<span class="pill" style="background:#eee;color:#666">⛔ Not attempting</span>' };
+const XP_FOCUS_ROW = { go: 'background:#effbf3;box-shadow:inset 4px 0 0 #16a34a', skip: 'opacity:.5;background:#f6f6f6' };
+const xpFocusOpts = v => [['', '— decide —'], ['go', '🎯 Attempting'], ['skip', '⛔ Not attempting']].map(([k, l]) => `<option value="${k}" ${(v || '') === k ? 'selected' : ''}>${l}</option>`).join('');
+document.addEventListener('click', e => { if (e.target.closest('[data-xfocus]')) e.stopPropagation(); const b = e.target.closest('[data-xfoc]'); if (b) { C.xf.focus = b.dataset.xfoc; refresh(); } }, true);
+document.addEventListener('change', async e => { const t = e.target.closest('[data-xfocus]'); if (!t) return;
+  const r = await act(() => api('xp_update', { id: t.dataset.xfocus, fields: { focus: t.value } }), t.value === 'go' ? 'Marked 🎯 attempting' : t.value === 'skip' ? 'Marked ⛔ not attempting' : 'Cleared').catch(() => null); if (r) refresh(); });
 routes.expocal = async () => {
   const f = C.xf || (C.xf = { when: 'upcoming', q: '', india: 1 });
   const d = await api('xp_list', f);
   if (location.hash.startsWith('#expocal-paste')) { C.xadd = { mode: 'paste', src: new URLSearchParams(location.search).get('src') || '', fromBm: 1, text: '' }; history.replaceState(null, '', location.pathname + '#expocal'); }
   const A = C.xadd;   // the "add from links" panel state
   const cityN = {}; d.expos.forEach(x => { const c = xpCityGroup(x); cityN[c] = (cityN[c] || 0) + 1; });
-  const list = d.expos.filter(x => !f.city || xpCityGroup(x) === f.city);
+  const fN = { go: 0, skip: 0, none: 0 }; d.expos.forEach(x => fN[x.focus || 'none']++);
+  const list = d.expos.filter(x => (!f.city || xpCityGroup(x) === f.city) && (!f.focus || (x.focus || 'none') === f.focus));
   const byM = new Map(); list.forEach(x => { const k = x.edate ? x.edate.slice(0, 7) : 'zz'; if (!byM.has(k)) byM.set(k, []); byM.get(k).push(x); });
   const months = [...byM.entries()].sort((a, b) => f.when === 'past' ? (a[0] === 'zz' ? 1 : b[0] === 'zz' ? -1 : b[0].localeCompare(a[0])) : a[0].localeCompare(b[0]));
   C.xopen = C.xopen || new Set(); const open = new Set(C.xopen); if (!open.size && months.length) open.add(months[0][0]);
@@ -2698,12 +2705,15 @@ routes.expocal = async () => {
    <div class="row" style="gap:6px;margin-bottom:12px;flex-wrap:wrap"><span class="sub" style="margin-right:2px"><b>City</b></span>
     ${[['', 'All cities', d.expos.length], ...XP_CITIES.map(([c]) => [c, c, cityN[c] || 0]), ['Other', 'Other cities', cityN.Other || 0]].filter(([k, , n]) => !k || n || f.city === k)
       .map(([k, l, n]) => `<button type="button" class="btn sm ${(f.city || '') === k ? '' : 'ghost'}" data-xcity="${esc(k)}">${esc(l)} <span style="opacity:.7">${n}</span></button>`).join('')}</div>
-   ${list.length ? months.map(([mk, rows]) => `<details class="xmon" data-xmon="${mk}" ${open.has(mk) ? 'open' : ''}><summary><span class="xm-name">${mk === 'zz' ? 'Dates not known yet' : xpMonth(mk)}</span><span class="pill p-enquiry">${rows.length} expo${rows.length === 1 ? '' : 's'}</span>
+   <div class="row" style="gap:6px;margin:-4px 0 12px;flex-wrap:wrap"><span class="sub" style="margin-right:2px"><b>Plan</b></span>
+    ${[['', 'All', d.expos.length], ['go', '🎯 Attempting', fN.go], ['skip', '⛔ Not attempting', fN.skip], ['none', 'Not decided', fN.none]].map(([k, l, n]) => `<button type="button" class="btn sm ${(f.focus || '') === k ? '' : 'ghost'}" data-xfoc="${k}">${l} <span style="opacity:.7">${n}</span></button>`).join('')}</div>
+   ${list.length ? months.map(([mk, rows]) => `<details class="xmon" data-xmon="${mk}" ${open.has(mk) ? 'open' : ''}><summary><span class="xm-name">${mk === 'zz' ? 'Dates not known yet' : xpMonth(mk)}</span><span class="pill p-enquiry">${rows.length} expo${rows.length === 1 ? '' : 's'}</span>${rows.some(x => x.focus === 'go') ? `<span class="pill" style="background:#dcfce7;color:#166534">🎯 ${rows.filter(x => x.focus === 'go').length} attempting</span>` : ''}
      <span class="sub">${[...new Set(rows.map(xpCity))].slice(0, 6).map(esc).join(' · ')}</span></summary>
-     <div class="tw"><table><tr><th>Expo</th><th>Dates</th><th>City · venue</th><th>Industry / sector</th><th class="r">Exhibitors</th><th>Assigned to</th></tr>
-     ${rows.map(x => `<tr class="click" data-go="expo-${x.id}"><td><b>${esc(x.name)}</b> ${xpWhen(x)}${x.organiser ? `<div class="sub">${esc(x.organiser)}</div>` : ''}</td><td class="num" style="white-space:nowrap">${xpDates(x)}</td>
+     <div class="tw"><table><tr><th>Expo</th><th>Dates</th><th>City · venue</th><th>Industry / sector</th><th class="r">Exhibitors</th><th>Assigned to</th><th>Plan</th></tr>
+     ${rows.map(x => `<tr class="click" data-go="expo-${x.id}" style="${XP_FOCUS_ROW[x.focus] || ''}"><td>${x.focus === 'go' ? '🎯 ' : ''}<b>${esc(x.name)}</b> ${xpWhen(x)}${x.organiser ? `<div class="sub">${esc(x.organiser)}</div>` : ''}</td><td class="num" style="white-space:nowrap">${xpDates(x)}</td>
       <td><b style="font-weight:600">${esc(xpCity(x))}</b><div class="sub">${esc([x.venue, x.halls].filter(Boolean).join(' · '))}</div></td><td style="max-width:260px">${x.industry ? esc(x.industry) : '<span class="sub">—</span>'}</td>
-      <td class="r num">${x.exhibitors || (x.lists ? '<span class="sub">list added</span>' : '—')}</td><td>${x.people.length ? x.people.map(p => `<span class="chip" style="margin:1px">${p.done ? '✓ ' : ''}${esc(p.name)}</span>`).join(' ') : '<span class="sub">—</span>'}</td></tr>`).join('')}</table></div></details>`).join('')
+      <td class="r num">${x.exhibitors || (x.lists ? '<span class="sub">list added</span>' : '—')}</td><td>${x.people.length ? x.people.map(p => `<span class="chip" style="margin:1px">${p.done ? '✓ ' : ''}${esc(p.name)}</span>`).join(' ') : '<span class="sub">—</span>'}</td>
+      <td>${asAdmin('expocal') ? `<select data-xfocus="${x.id}" style="width:auto;padding:5px 6px;font-size:13px">${xpFocusOpts(x.focus)}</select>` : (XP_FOCUS[x.focus] || '<span class="sub">—</span>')}</td></tr>`).join('')}</table></div></details>`).join('')
    : blank(f.q || f.city ? 'No expo matches this filter.' : 'No expos here yet. Use “Add expos from web links” to bring them in.')}
    <p class="sub">This is the same expo list used on orders and in Expo data, so expos typed there show up here too.</p></div>`;
   $('#xa-open').onclick = () => { C.xadd = C.xadd ? null : { mode: 'links' }; refresh(); };
@@ -2818,6 +2828,8 @@ routes.expo = async ({ id }) => {
      : '<p class="sub" style="margin-top:0">No exhibitors yet. Upload the exhibitor list above and click “Read with AI”.</p>'}</div>
   </div>
   <aside style="display:flex;flex-direction:column;gap:18px;min-width:0">
+   <div class="panel" style="${x.focus === 'go' ? 'border:2px solid #16a34a;background:#effbf3' : x.focus === 'skip' ? 'background:#f6f6f6' : ''}"><h3>Our plan</h3>
+    ${admin ? `<select data-xfocus="${x.id}">${xpFocusOpts(x.focus)}</select>` : (XP_FOCUS[x.focus] || '<span class="sub">Not decided yet</span>')}</div>
    <div class="panel sum" style="position:static"><h3>Expo details</h3>
     ${F('Dates', xpDates(x))}${F('Venue', esc(x.venue || ''))}${F('City', esc([x.city, x.country].filter(Boolean).join(', ')))}${F('Halls', esc(x.halls || ''))}${F('Organiser', esc(x.organiser || ''))}${F('Industry', esc(x.industry || ''))}
     ${F('Website', x.website ? link(x.website) : '')}${F('Read from', x.source_url ? link(x.source_url) : '')}

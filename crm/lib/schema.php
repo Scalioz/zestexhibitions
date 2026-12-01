@@ -292,6 +292,11 @@ function migrate() {
     db()->exec('UPDATE ' . T('estimates') . ' SET client_total = total WHERE client_total = 0');
     set_setting('schema_v', 38);
   }
+  if ($v < 39) {   // expo calendar: are we going for this expo? go = attempting, skip = not attempting
+    try { db()->exec('ALTER TABLE ' . T('expos') . ' ADD COLUMN focus VARCHAR(10)'); } catch (PDOException $e) {}
+    try { db()->exec('ALTER TABLE ' . T('expos') . ' ADD COLUMN focus_by INT'); } catch (PDOException $e) {}
+    set_setting('schema_v', 39);
+  }
 }
 function create_cards_tables() {   // business cards read from photos (and contacts added by hand)
   $sqlite = (cfg()['driver'] ?? 'mysql') === 'sqlite';

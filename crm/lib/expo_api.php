@@ -287,6 +287,7 @@ case 'xp_update':
   $d = []; foreach (['name' => 200, 'venue' => 200, 'city' => 80, 'country' => 60, 'halls' => 200, 'organiser' => 200, 'industry' => 250, 'description' => 2000] as $k => $n) if (array_key_exists($k, $f)) $d[$k] = s($f[$k], $n);
   foreach (['edate', 'end_date'] as $k) if (array_key_exists($k, $f)) $d[$k] = d($f[$k]);
   foreach (['website', 'list_url'] as $k) if (array_key_exists($k, $f)) $d[$k] = xp_url($f[$k]);
+  if (array_key_exists('focus', $f)) { $d['focus'] = in_array($f['focus'], ['go', 'skip'], true) ? $f['focus'] : null; $d['focus_by'] = $MID; }   // 🎯 attempting / ⛔ not attempting / undecided
   if (array_key_exists('name', $d) && !$d['name']) fail('Expo name cannot be empty.');
   if ($d) upd('expos', $e['id'], $d + ['updated_at' => now()]);
   out(['ok' => true]);
