@@ -2659,6 +2659,30 @@ function xpRowsPreview(rows, have) {
    <div class="row" style="margin-top:10px"><button class="btn" id="xr-add">+ Add ticked exhibitors to this expo</button><button class="btn ghost" id="xr-cancel">Discard</button></div></div>`;
 }
 
+// typing an expo in by hand (same expo list the AI fills)
+function xmDraw() {
+  const box = $('#xm-box');
+  box.innerHTML = `<form class="panel" id="xm-form" style="border:2px solid var(--gold,#e0a800)"><div class="ph"><h2>Add expo manually</h2><button type="button" class="btn link" id="xm-x">Close ✕</button></div>
+   <div class="grid g3">
+    <label class="f" style="grid-column:span 2">Expo name *<input name="name" required placeholder="e.g. IMTEX Forming 2027"></label>
+    <label class="f">Industry / sector<input name="industry" placeholder="e.g. Machine tools"></label>
+    <label class="f">Start date<input type="date" name="start_date"></label><label class="f">End date<input type="date" name="end_date"></label>
+    <label class="f">Our plan<select name="focus">${xpFocusOpts('')}</select></label>
+    <label class="f">Venue<input name="venue" placeholder="e.g. Bharat Mandapam"></label><label class="f">City<input name="city" placeholder="e.g. New Delhi"></label>
+    <label class="f">Country<input name="country" value="India"></label>
+    <label class="f">Halls<input name="halls" placeholder="e.g. Hall 2, 3 & 4"></label><label class="f">Organiser<input name="organiser"></label>
+    <label class="f">Expo website<input name="website" placeholder="https://…"></label>
+    <label class="f">Exhibitor list link<input name="exhibitor_list_url" placeholder="https://… (optional)"></label>
+    <label class="f" style="grid-column:span 2">Notes / description<input name="description"></label></div>
+   <div class="row" style="margin-top:10px"><button class="btn">Save expo</button><span class="sub">If this expo is already in the calendar, its empty details are filled in instead of making a copy.</span></div></form>`;
+  $('#xm-x').onclick = () => { box.innerHTML = ''; };
+  box.scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#xm-form [name=name]').focus();
+  $('#xm-form').onsubmit = async e => { e.preventDefault(); const o = Object.fromEntries(new FormData(e.target)), focus = o.focus; delete o.focus;
+    if (o.start_date && o.end_date && o.end_date < o.start_date) return toast('The end date is before the start date.', true);
+    const r = await act(() => api('xp_save', { expos: [o] })).catch(() => null); if (!r || !r.ids.length) return;
+    const id = r.ids[0]; if (focus) await api('xp_update', { id, fields: { focus } }).catch(() => null);
+    toast(r.new ? 'Expo added' : 'This expo was already in the calendar — its details were updated'); location.hash = '#expo-' + id; };
+}
 // look-alike expos ("HPCI India" / "HPCI India 2027", same dates): keep one, merge the rest into it
 async function xdDraw() {
   const box = $('#xd-box'); box.innerHTML = '<div class="panel"><p class="sub">Looking for duplicates…</p></div>';
@@ -2721,8 +2745,8 @@ routes.expocal = async () => {
   const months = [...byM.entries()].sort((a, b) => f.when === 'past' ? (a[0] === 'zz' ? 1 : b[0] === 'zz' ? -1 : b[0].localeCompare(a[0])) : a[0].localeCompare(b[0]));
   C.xopen = C.xopen || new Set(); const open = new Set(C.xopen); if (!open.size && months.length) open.add(months[0][0]);
   view().innerHTML = `<div class="head"><div><h1>Expo calendar</h1><p>Major expos to target. Paste expo web links and the AI fills in the name, venue, dates and halls. Open an expo to add its exhibitor list and assign it to the team.</p></div>
-   <div class="row"><button class="btn" id="xa-open">✨ Add expos from web links</button>${asAdmin('expocal') ? '<button class="btn ghost" id="xd-open">🔍 Find duplicates</button>' : ''}</div></div>
-   <div id="xd-box"></div>
+   <div class="row"><button class="btn" id="xa-open">✨ Add expos from web links</button>${asAdmin('expocal') ? '<button class="btn ghost" id="xm-open">+ Add expo manually</button><button class="btn ghost" id="xd-open">🔍 Find duplicates</button>' : ''}</div></div>
+   <div id="xm-box"></div><div id="xd-box"></div>
   ${A ? `<div class="panel" style="border-color:var(--gold)"><div class="ph"><h2>Add expos from web links</h2><button type="button" class="btn link sm" id="xa-x">Close ✕</button></div>
    <div class="tabs" style="margin-bottom:12px"><a href="#expocal" data-xamode="links" class="${A.mode !== 'paste' ? 'on' : ''}">Web links</a><a href="#expocal" data-xamode="paste" class="${A.mode === 'paste' ? 'on' : ''}">Paste page text</a></div>
    ${A.fromBm && !A.text ? '<div class="inset" style="display:flex;gap:10px;align-items:center;margin-bottom:10px"><span class="xspin"></span><span>Waiting for the page from your <b>⭐ Send to Zest CRM</b> bookmark… keep the expo page tab open. If nothing comes in 30 seconds, go to that page, press Ctrl+A then Ctrl+C, and paste below.</span></div>' : ''}
@@ -2764,6 +2788,7 @@ routes.expocal = async () => {
   ${asAdmin('expocal') ? '<div class="panel" id="xw-box"><h2>🔁 Weekly auto-check</h2><p class="sub">Loading…</p></div>' : ''}`;
   if (asAdmin('expocal')) xwDraw();
   if ($('#xd-open')) $('#xd-open').onclick = () => xdDraw();
+  if ($('#xm-open')) $('#xm-open').onclick = () => xmDraw();
   $('#xa-open').onclick = () => { C.xadd = C.xadd ? null : { mode: 'links' }; refresh(); };
   if (!A) { xpCalWire(f); return; }
   $('#xa-x').onclick = () => { C.xadd = null; refresh(); };
