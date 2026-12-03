@@ -71,14 +71,21 @@ case 'xp_watch_now':   // start a round at the next cron run (within ~5 minutes)
 case 'xp_dupes':   // look-alike expos: same core name, dates within a week
   need_admin();
   $rows = all('SELECT e.id, e.name, e.edate, e.end_date, e.city, e.venue, e.organiser, e.focus, (SELECT COUNT(*) FROM ' . T('leads') . ' l WHERE l.expo_id = e.id) AS n_rows, (SELECT COUNT(*) FROM ' . T('expo_assign') . ' a WHERE a.expo_id = e.id) AS n_people FROM ' . T('expos') . ' e ORDER BY e.edate, e.id');
-  $by = []; foreach ($rows as $r) $by[xp_key($r['name'])][] = $r;
-  $groups = [];
-  foreach ($by as $k => $list) { if (count($list) < 2) continue;
-    $used = [];
-    foreach ($list as $i => $a) { if (isset($used[$i])) continue; $g = [$a];
-      foreach ($list as $j => $b) if ($j > $i && !isset($used[$j]) && (!$a['edate'] || !$b['edate'] || abs(strtotime($a['edate']) - strtotime($b['edate'])) <= 7 * 86400)) { $g[] = $b; $used[$j] = 1; }
-      if (count($g) > 1) $groups[] = $g; } }
+  // same core name with dates within a week, or same dates (±3 days) with most words in common ("ISEE 2026 …" / "International Sourcing Expositions … (ISEE) 2026")
+  $same = function ($a, $b) { $dd = $a['edate'] && $b['edate'] ? abs(strtotime($a['edate']) - strtotime($b['edate'])) / 86400 : null;
+    if (xp_key($a['name']) === xp_key($b['name'])) return $dd === null || $dd <= 7;
+    $c = fn($x) => trim(preg_replace('/\b(new|greater|navi)\b|\(.*?\)|ncr/u', '', mb_strtolower((string) $x['city'])));
+    if ($c($a) !== '' && $c($b) !== '' && $c($a) !== $c($b)) return false;   // different cities = different shows
+    return $dd !== null && $dd <= 3 && xp_alike($a['name'], $b['name'], 0.7); };
+  $skip = (array) setting('xp_not_dupes', []); $used = []; $groups = [];
+  foreach ($rows as $i => $a) { if (isset($used[$i])) continue; $g = [$a];
+    foreach ($rows as $j => $b) if ($j > $i && !isset($used[$j]) && $same($a, $b) && !in_array(min($a['id'], $b['id']) . '-' . max($a['id'], $b['id']), $skip, true)) { $g[] = $b; $used[$j] = 1; }
+    if (count($g) > 1) $groups[] = $g; }
   out(['groups' => $groups]);
+
+case 'xp_not_dupes':   // admin said these are different expos — don't suggest them again
+  need_admin(); $ids = array_map('intval', (array) ($in['ids'] ?? [])); $sk = (array) setting('xp_not_dupes', []);
+  foreach ($ids as $a) foreach ($ids as $b) if ($a < $b) $sk[] = "$a-$b"; set_setting('xp_not_dupes', array_values(array_unique($sk))); out(['ok' => true]);
 
 case 'xp_list':
   need_admin();

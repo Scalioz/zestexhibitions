@@ -2671,7 +2671,7 @@ async function xdDraw() {
       <div class="row" style="gap:8px;margin-top:6px"><button class="btn sm" data-xdm="${gi}">Merge — keep the ticked one</button><button class="btn link sm" data-xdskip="${gi}">Not duplicates</button></div></div>`).join('')}`
     : '<p class="sub" style="margin:0">No duplicates found. 👍</p>'}</div>`;
   $('#xd-close').onclick = () => { box.innerHTML = ''; };
-  box.querySelectorAll('[data-xdskip]').forEach(b => b.onclick = () => b.closest('div[style*="border-top"]').remove());
+  box.querySelectorAll('[data-xdskip]').forEach(b => b.onclick = async () => { const g = d.groups[+b.dataset.xdskip]; await api('xp_not_dupes', { ids: g.map(x => x.id) }).catch(() => null); b.closest('div[style*="border-top"]').remove(); toast('OK — won’t suggest these again'); });
   box.querySelectorAll('[data-xdm]').forEach(b => b.onclick = async () => {
     const gi = +b.dataset.xdm, g = d.groups[gi], keep = +box.querySelector(`input[name="xd-${gi}"]:checked`).value, rest = g.filter(x => +x.id !== keep);
     if (!confirm(`Merge ${rest.map(x => '“' + x.name + '”').join(', ')} into “${g.find(x => +x.id === keep).name}”? This cannot be undone.`)) return;
@@ -2701,7 +2701,11 @@ async function xwDraw() {
 const XP_FOCUS = { go: '<span class="pill" style="background:#dcfce7;color:#166534">🎯 Attempting</span>', skip: '<span class="pill" style="background:#eee;color:#666">⛔ Not attempting</span>' };
 const XP_FOCUS_ROW = { go: 'background:#effbf3;box-shadow:inset 4px 0 0 #16a34a', skip: 'opacity:.5;background:#f6f6f6' };
 const xpFocusOpts = v => [['', '— decide —'], ['go', '🎯 Attempting'], ['skip', '⛔ Not attempting']].map(([k, l]) => `<option value="${k}" ${(v || '') === k ? 'selected' : ''}>${l}</option>`).join('');
-document.addEventListener('click', e => { if (e.target.closest('[data-xfocus]')) e.stopPropagation(); const b = e.target.closest('[data-xfoc]'); if (b) { C.xf.focus = b.dataset.xfoc; refresh(); } }, true);
+document.addEventListener('click', async e => { const del = e.target.closest('[data-xdel]');
+  if (del) { e.stopPropagation(); e.preventDefault(); const nm = del.closest('tr').querySelector('b').textContent;
+    if (!confirm(`Delete “${nm}” from the expo calendar?\n\nIf it is a duplicate with exhibitor data, use “🔍 Find duplicates” → Merge instead, so nothing is lost.`)) return;
+    if (await act(() => api('xp_del', { id: del.dataset.xdel }), 'Expo deleted').catch(() => null)) refresh(); return; }
+  if (e.target.closest('[data-xfocus]')) e.stopPropagation(); const b = e.target.closest('[data-xfoc]'); if (b) { C.xf.focus = b.dataset.xfoc; refresh(); } }, true);
 document.addEventListener('change', async e => { const t = e.target.closest('[data-xfocus]'); if (!t) return;
   const r = await act(() => api('xp_update', { id: t.dataset.xfocus, fields: { focus: t.value } }), t.value === 'go' ? 'Marked 🎯 attempting' : t.value === 'skip' ? 'Marked ⛔ not attempting' : 'Cleared').catch(() => null); if (r) refresh(); });
 routes.expocal = async () => {
@@ -2754,7 +2758,7 @@ routes.expocal = async () => {
      ${rows.map(x => `<tr class="click" data-go="expo-${x.id}" style="${XP_FOCUS_ROW[x.focus] || ''}"><td>${x.focus === 'go' ? '🎯 ' : ''}<b>${esc(x.name)}</b> ${isNew(x) ? '<span class="pill" style="background:#fff3c4;color:#8a5a00">🆕 New</span> ' : ''}${xpWhen(x)}${x.organiser ? `<div class="sub">${esc(x.organiser)}</div>` : ''}</td><td class="num" style="white-space:nowrap">${xpDates(x)}</td>
       <td><b style="font-weight:600">${esc(xpCity(x))}</b><div class="sub">${esc([x.venue, x.halls].filter(Boolean).join(' · '))}</div></td><td style="max-width:260px">${x.industry ? esc(x.industry) : '<span class="sub">—</span>'}</td>
       <td class="r num">${x.exhibitors || (x.lists ? '<span class="sub">list added</span>' : '—')}</td><td>${x.people.length ? x.people.map(p => `<span class="chip" style="margin:1px">${p.done ? '✓ ' : ''}${esc(p.name)}</span>`).join(' ') : '<span class="sub">—</span>'}</td>
-      <td>${asAdmin('expocal') ? `<select data-xfocus="${x.id}" style="width:auto;padding:5px 6px;font-size:13px">${xpFocusOpts(x.focus)}</select>` : (XP_FOCUS[x.focus] || '<span class="sub">—</span>')}</td></tr>`).join('')}</table></div></details>`).join('')
+      <td style="white-space:nowrap">${asAdmin('expocal') ? `<select data-xfocus="${x.id}" style="width:auto;padding:5px 6px;font-size:13px">${xpFocusOpts(x.focus)}</select> <button class="btn link sm" data-xdel="${x.id}" title="Delete this expo">🗑</button>` : (XP_FOCUS[x.focus] || '<span class="sub">—</span>')}</td></tr>`).join('')}</table></div></details>`).join('')
    : blank(f.q || f.city ? 'No expo matches this filter.' : 'No expos here yet. Use “Add expos from web links” to bring them in.')}
    <p class="sub">This is the same expo list used on orders and in Expo data, so expos typed there show up here too.</p></div>
   ${asAdmin('expocal') ? '<div class="panel" id="xw-box"><h2>🔁 Weekly auto-check</h2><p class="sub">Loading…</p></div>' : ''}`;
@@ -2843,7 +2847,7 @@ routes.expo = async ({ id }) => {
   const aiBtn = (k, v) => `<button class="btn ghost sm" data-xread="${k}" data-v="${v}">✨ Read with AI</button>`;
   const readable = n => /\.(pdf|xlsx|xlsm|csv|txt|docx|jpe?g|png|webp|gif|heic)$/i.test(n);
   view().innerHTML = `<div class="head"><div><div class="crumb"><a href="#${admin ? 'expocal' : 'myexpos'}">← ${admin ? 'Expo calendar' : 'My expos'}</a></div><h1>${esc(x.name)} ${xpWhen(x)}</h1><p>${xpDates(x)} · ${xpPlace(x)}${x.halls ? ' · ' + esc(x.halls) : ''}</p></div>
-   <div class="row">${x.website ? `<a class="btn ghost" href="${esc(x.website)}" target="_blank" rel="noopener">Expo website ↗</a>` : ''}${admin ? '<button class="btn ghost" id="xe-edit-open">Edit details</button>' : ''}</div></div>
+   <div class="row">${x.website ? `<a class="btn ghost" href="${esc(x.website)}" target="_blank" rel="noopener">Expo website ↗</a>` : ''}${admin ? '<button class="btn ghost" id="xe-edit-open">Edit details</button><button class="btn link" id="xe-del-top" style="color:#b91c1c">🗑 Delete expo</button>' : ''}</div></div>
   ${mine ? `<div class="panel" style="border-color:${mine.done_at ? 'var(--ok)' : 'var(--gold)'}"><div class="ph"><h2>Your task on this expo</h2>${mine.done_at ? '<span class="pill p-won">done</span>' : mine.due ? `<span class="pill p-quoted">target ${fd(mine.due)}</span>` : ''}</div>
     ${mine.note ? `<p style="margin-top:0;white-space:pre-wrap">${esc(mine.note)}</p>` : '<p class="sub" style="margin-top:0">No instructions added.</p>'}
     <div class="row" style="align-items:flex-end;gap:8px"><label class="f" style="flex:1;min-width:220px">Your note to admin<input id="xm-note" value="${esc(mine.done_note || '')}" placeholder="e.g. Exhibitor list collected, 240 companies added"></label>
@@ -2892,6 +2896,7 @@ routes.expo = async ({ id }) => {
   if ($('#xe-edit-open')) {
     $('#xe-edit-open').onclick = () => { $('#xe-edit').hidden = false; $('#xe-edit').scrollIntoView({ behavior: 'smooth' }); };
     $('#xe-edit-x').onclick = () => { $('#xe-edit').hidden = true; };
+    $('#xe-del-top').onclick = () => $('#xe-del').click();
     $('#xe-edit').onsubmit = async e => { e.preventDefault(); const ok = await act(() => api('xp_update', { id: x.id, fields: Object.fromEntries(new FormData(e.target)) }), 'Saved').catch(() => null); if (ok) refresh(); };
     $('#xe-del').onclick = async () => { if (!confirm(`Delete “${x.name}” from the expo list? Its assignments and exhibitor-list files are removed too.`)) return; const ok = await act(() => api('xp_del', { id: x.id }), 'Expo deleted').catch(() => null); if (ok) location.hash = '#expocal'; };
   }

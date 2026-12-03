@@ -188,14 +188,27 @@ function xp_key($name) {
   $k = preg_replace('/\s+/', ' ', $k);
   return $k !== '' ? $k : preg_replace('/\s+/', ' ', trim($n));
 }
+// meaningful words of an expo name: "ISEE 2026 - International Sourcing Exposition for Elevators & Escalators (Third Edition)" → isee sourcing exposition elevator escalator
+function xp_words($name) {
+  $n = mb_strtolower((string) $name);
+  $n = preg_replace('/\b(19|20)\d{2}\b|\b\d{1,2}(st|nd|rd|th)\b/u', ' ', $n);
+  $n = preg_replace('/[^\p{L}\p{N}]+/u', ' ', $n);
+  $stop = ['the', 'of', 'for', 'and', 'in', 'on', 'at', 'a', 'an', 'to', 'india', 'indian', 'international', 'intl', 'expo', 'exhibition', 'exhibitions', 'fair', 'trade', 'show', 'edition',
+    'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'annual', 'e', 'b2b', 'event', 'events', 'new', 'delhi', 'mumbai', 'bengaluru', 'bangalore', 'chennai', 'hyderabad'];
+  $w = []; foreach (preg_split('/\s+/', trim($n)) as $t) { if ($t === '' || in_array($t, $stop, true) || mb_strlen($t) < 2) continue; $t = preg_replace('/(ies)$/u', 'y', $t); $t = preg_replace('/(?<=[a-z]{3})s$/u', '', $t); $w[$t] = 1; }
+  return array_keys($w);
+}
+// two names for the same expo? share most of their meaningful words (≥ $thr of the shorter name)
+function xp_alike($a, $b, $thr = 0.75) { $x = xp_words($a); $y = xp_words($b); if (count($x) < 2 || count($y) < 2) return false; return count(array_intersect($x, $y)) / min(count($x), count($y)) >= $thr; }
 // is this expo already in the calendar? same core name and dates within a week (or one has no date)
 function xp_find($name, $start = null, $days = 7) {
   $k = xp_key($name); if ($k === '') return null;
   static $all = null; if ($all === null || !empty($GLOBALS['XP_FIND_FRESH'])) { $all = all('SELECT id, name, edate, end_date, city FROM ' . T('expos')); $GLOBALS['XP_FIND_FRESH'] = 0; }
   $best = null; $bd = PHP_INT_MAX;
   foreach ($all as $e) {
-    if (xp_key($e['name']) !== $k) continue;
-    if (!$start || !$e['edate']) { $dd = 999; } else { $dd = abs(strtotime($e['edate']) - strtotime($start)) / 86400; if ($dd > $days) continue; }
+    $dd = !$start || !$e['edate'] ? 999 : abs(strtotime($e['edate']) - strtotime($start)) / 86400;
+    if (xp_key($e['name']) === $k) { if ($dd !== 999 && $dd > $days) continue; }
+    elseif (!($dd <= 2 && xp_alike($name, $e['name'], 0.8))) continue;   // very different wording, but same dates and nearly the same words
     if ($dd < $bd) { $best = $e; $bd = $dd; }
   }
   return $best;
