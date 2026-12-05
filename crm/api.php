@@ -697,6 +697,22 @@ case 'project_create':
   if (!s($in['expo'] ?? null)) fail('Enter the expo name.');
   out(['id' => create_project($c['id'], (int) $c['owner_id'], $in)]);
 
+case 'project_del':   // remove an order entered by mistake — only while no money has been recorded against it
+  $p = project_row($in['id'] ?? 0);
+  if (!$ADMIN && in_array($p['status'], ['won', 'completed'], true)) fail('A won order can only be deleted by admin.', 403);
+  $money = []; foreach (['client_payments' => 'client payment', 'vendor_payments' => 'vendor payment', 'expenses' => 'expense'] as $t => $l) if ($n = (int) val('SELECT COUNT(*) FROM ' . T($t) . ' WHERE project_id = ?', [$p['id']])) $money[] = "$n $l" . ($n > 1 ? 's' : '');
+  if ($n = (int) val('SELECT COUNT(*) FROM ' . T('invoices') . " WHERE project_id = ? AND status NOT IN ('cancelled', 'rejected')", [$p['id']])) $money[] = "$n invoice" . ($n > 1 ? 's' : '');
+  if ($n = (int) val('SELECT COUNT(*) FROM ' . T('claims') . ' WHERE project_id = ?', [$p['id']])) $money[] = "$n expense claim" . ($n > 1 ? 's' : '');
+  if ($money) fail('This order has ' . implode(', ', $money) . ' recorded, so it cannot be deleted. Mark it “Rejected” instead, or remove those entries first.');
+  tx();
+  $qids = array_column(all('SELECT id FROM ' . T('quotes') . ' WHERE project_id = ?', [$p['id']]), 'id'); $vqids = array_column(all('SELECT id FROM ' . T('vendor_quotes') . ' WHERE project_id = ?', [$p['id']]), 'id');
+  foreach (['quote' => $qids, 'vquote' => $vqids, 'floor' => [$p['id']], 'pbrief' => [$p['id']], 'final' => [$p['id']], 'wd' => [$p['id']]] as $ent => $ids) if ($ids) q('DELETE FROM ' . T('files') . ' WHERE entity = ? AND entity_id IN (' . implode(',', array_map('intval', $ids)) . ')', [$ent]);
+  foreach (['revisions', 'quotes', 'vendor_quotes', 'extras', 'losses', 'approvals'] as $t) { try { q('DELETE FROM ' . T($t) . ' WHERE project_id = ?', [$p['id']]); } catch (PDOException $e) {} }
+  foreach (['estimates', 'invoices'] as $t) { try { q('UPDATE ' . T($t) . ' SET project_id = NULL WHERE project_id = ?', [$p['id']]); } catch (PDOException $e) {} }
+  q('DELETE FROM ' . T('projects') . ' WHERE id = ?', [$p['id']]);
+  try { ins('audit', ['user_id' => $MID, 'at' => now(), 'project_id' => $p['id'], 'kind' => 'order', 'entry_id' => $p['id'], 'action' => 'delete', 'before_json' => json_encode($p)]); } catch (PDOException $e) {}
+  db()->commit(); out(['ok' => true, 'client_id' => (int) $p['client_id']]);
+
 case 'project':
   $p = project_row($in['id'] ?? 0);
   $id = $p['id']; $tb = fn($t, $o = 'id') => all('SELECT * FROM ' . T($t) . " WHERE project_id = ? ORDER BY $o", [$id]);

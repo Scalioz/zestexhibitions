@@ -701,7 +701,8 @@ routes.project = async ({ id, tab }) => {
   const b = p.bill;
   view().innerHTML = `
   <div class="head"><div><div class="crumb"><a href="#client-${p.client.id}">← ${esc(p.client.company)}</a>${+p.client.dnq ? ' <span class="dnq">⛔ DO NOT QUOTE</span>' : ''}</div>
-   <h1>${esc(p.expo)}${p.location ? ', ' + esc(p.location) : ''}</h1><p>${fd(p.start_date)} – ${fd(p.end_date)}${p.area_sqm ? ' · ' + num(p.area_sqm) + ' sqm' : ''}${p.space_type ? ' · ' + esc(p.space_type) : ''}${p.stall_no ? ' · Stall ' + esc(p.stall_no) : ''} · ${esc(p.owner)}</p></div>${pill(p.status)}</div>
+   <h1>${esc(p.expo)}${p.location ? ', ' + esc(p.location) : ''}</h1><p>${fd(p.start_date)} – ${fd(p.end_date)}${p.area_sqm ? ' · ' + num(p.area_sqm) + ' sqm' : ''}${p.space_type ? ' · ' + esc(p.space_type) : ''}${p.stall_no ? ' · Stall ' + esc(p.stall_no) : ''} · ${esc(p.owner)}</p></div>
+   <div class="row" style="align-items:center;gap:10px">${pill(p.status)}${isAdmin() || !['won', 'completed'].includes(p.status) ? `<button class="btn link sm" id="p-del" style="color:#b91c1c" title="Delete this order (entered by mistake)">🗑 Delete order</button>` : ''}</div></div>
   <div class="split"><div class="panel" style="padding-top:4px"><div class="tabs">${TABS.map(([k, l]) => `<a href="#project-${p.id}-${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</div><div style="padding-top:16px">${PT[tab](p)}</div></div>
   <aside class="panel sum"><h3>Bill summary</h3>
    <div class="l"><span>Stall fabrication (agreed)</span><span class="num">${inr(b.agreed ?? b.base)}</span></div>
@@ -3864,4 +3865,8 @@ function rcRow(i, M) {
     <td class="r"><input name="wastage" type="number" step="any" min="0" max="100" value="${esc(i.wastage)}" style="width:64px;text-align:right"></td><td><input name="note" value="${esc(i.note || '')}" placeholder="e.g. incl. material, labour, painting"></td></tr>`;
 }
 
+// delete an order entered by mistake (refused by the server if money is recorded against it)
+document.addEventListener('click', async e => { if (!e.target.closest('#p-del')) return;
+  const r = parseHash(); if (!confirm('Delete this order? Use this only for an order entered by mistake.\n\nIts quotes, revisions and files are removed too. This cannot be undone.')) return;
+  const res = await act(() => api('project_del', { id: r.id }), 'Order deleted').catch(() => null); if (res) location.hash = '#client-' + res.client_id; });
 })();
