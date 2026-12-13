@@ -305,6 +305,10 @@ function migrate() {
     try { db()->exec('ALTER TABLE ' . T('client_payments') . ' ADD COLUMN tds DECIMAL(14,2) NOT NULL DEFAULT 0'); } catch (PDOException $e) {}
     set_setting('schema_v', 41);
   }
+  if ($v < 42) {   // extras sold without GST (e.g. cash purchases at the expo)
+    try { db()->exec('ALTER TABLE ' . T('extras') . ' ADD COLUMN no_gst TINYINT NOT NULL DEFAULT 0'); } catch (PDOException $e) {}
+    set_setting('schema_v', 42);
+  }
 }
 function create_cards_tables() {   // business cards read from photos (and contacts added by hand)
   $sqlite = (cfg()['driver'] ?? 'mysql') === 'sqlite';

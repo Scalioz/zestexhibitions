@@ -102,7 +102,7 @@ function inv_prefill_lines($pid) {
     $disc = 0.0;   // already taken off the balance line
   } else {
     $lines[] = ['desc' => $desc, 'sac' => $sac, 'qty' => 1, 'rate' => $base, 'tax' => 1];
-    foreach ($ext as $x) $lines[] = ['desc' => 'Extra: ' . $x['item'], 'sac' => $sac, 'qty' => (float) $x['qty'], 'rate' => (float) $x['rate'], 'tax' => 1];
+    foreach ($ext as $x) $lines[] = ['desc' => 'Extra: ' . $x['item'], 'sac' => empty($x['no_gst']) ? $sac : '', 'qty' => (float) $x['qty'], 'rate' => (float) $x['rate'], 'tax' => empty($x['no_gst']) ? 1 : 0];
   }
   return ['client_id' => (int) $p['client_id'], 'project_id' => (int) $p['id'], 'gst_rate' => (float) ($p['gst_rate'] ?: 18), 'lines' => $lines, 'discount' => $disc, 'owner_id' => (int) $p['owner_id']];
 }

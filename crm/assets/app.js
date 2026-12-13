@@ -707,7 +707,7 @@ routes.project = async ({ id, tab }) => {
   <aside class="panel sum"><h3>Bill summary</h3>
    <div class="l"><span>Stall fabrication (agreed)</span><span class="num">${inr(b.agreed ?? b.base)}</span></div>
    ${+b.discount ? `<div class="l"><span>Discount${p.disc_type === 'pct' ? ' ' + num(p.disc_val) + '%' : ''}</span><span class="num">− ${inr2(b.discount)}</span></div>` : ''}
-   <div class="l"><span>Extras (${p.extras.length})</span><span class="num">${inr(b.extras)}</span></div>
+   <div class="l"><span>Extras (${p.extras.length})${+b.extras_no_gst ? `<div class="sub" style="font-size:11px">${inr(b.extras_no_gst)} without GST</div>` : ''}</span><span class="num">${inr(b.extras)}</span></div>
    <div class="l"><span>GST ${num(p.gst_rate)}%${p.gst_on !== null && p.gst_on !== '' ? ' on ' + inr(p.gst_on) : ''}</span><span class="num">${inr2(b.gst)}</span></div>
    ${+b.round_off ? `<div class="l"><span>Round off</span><span class="num">${b.round_off > 0 ? '+ ' : '− '}${inr2(Math.abs(b.round_off))}</span></div>` : ''}
    <div class="l tot big"><span>Bill total</span><span class="num">${inr(b.total)}</span></div>
@@ -742,7 +742,7 @@ const EF = {
   revision: [['rdate', 'Date', 'date'], ['done_by', 'Done by'], ['changes', 'What changed']],
   quote: [['qdate', 'Date', 'date'], ['amount', 'Amount (₹)', 'number'], ['approved_by', 'Approved by (Zest)'], ['notes', 'What changed']],
   vquote: [['vendor_id', 'Vendor', 'vendor'], ['amount', 'Quote (₹)', 'number'], ['note', 'Quality note']],
-  extra: [['item', 'Item'], ['rate', 'Unit rate (₹)', 'number'], ['qty', 'Qty', 'number']],
+  extra: [['item', 'Item'], ['rate', 'Unit rate (₹)', 'number'], ['qty', 'Qty', 'number'], ['no_gst', 'GST', [['0', 'Add 18% GST'], ['1', 'No GST']]]],
   payment: [['pdate', 'Date', 'date'], ['mode', 'Mode', ['Bank', 'Cash', 'UPI', 'Cheque']], ['reference', 'Reference / UTR'], ['bank', 'Received in bank (₹)', 'number'], ['tds', 'TDS deducted by client (₹)', 'number']],
   vpayment: [['pdate', 'Date', 'date'], ['vendor_id', 'Vendor', 'vendor'], ['mode', 'Mode', ['Bank', 'Cash', 'UPI', 'Cheque']], ['amount', 'Amount (₹)', 'number']],
   expense: [['edate', 'Date', 'date'], ['category', 'Type', ['Flight', 'Train', 'Hotel', 'Commute', 'Food', 'Courier', 'Other']], ['description', 'Details'], ['amount', 'Amount (₹)', 'number']],
@@ -753,6 +753,7 @@ function rowOr(kind, r, cols, html) {
   const inp = ([k, l, t]) => {
     const v = r[k] ?? '';
     if (t === 'vendor') return `<label class="f">${l}<select name="${k}">${B.vendors.map(o => `<option value="${o.id}" ${+o.id === +v ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}${B.vendors.some(o => +o.id === +v) ? '' : `<option value="${esc(v)}" selected>${esc(r.vendor || 'Current vendor')}</option>`}</select></label>`;
+    if (Array.isArray(t) && Array.isArray(t[0])) return `<label class="f">${l}<select name="${k}">${t.map(([ov, ol]) => `<option value="${ov}" ${String(+v || 0) === ov ? 'selected' : ''}>${esc(ol)}</option>`).join('')}</select></label>`;   // [value, label] pairs
     if (Array.isArray(t)) return `<label class="f">${l}<select name="${k}">${[...new Set([...t, v].filter(Boolean))].map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
     return `<label class="f">${l}<input name="${k}" type="${t || 'text'}" ${t === 'number' ? 'step="any"' : ''} value="${esc(t === 'number' ? num(v) : v)}"></label>`;
   };
@@ -818,8 +819,8 @@ function calcBill(p, over = {}) {
   const v = k => (k in over ? over[k] : p[k]), r2 = x => Math.round(x * 100) / 100;
   const agreed = +v('agreed') || 0, dv = +v('disc_val') || 0;
   const disc = dv <= 0 || agreed <= 0 ? 0 : v('disc_type') === 'pct' ? r2(agreed * Math.min(dv, 100) / 100) : Math.min(r2(dv), agreed);
-  const base = r2(agreed - disc), ext = p.extras.reduce((s, x) => s + x.rate * x.qty, 0);
-  const on = v('gst_on'), taxable = on !== null && on !== '' && on !== undefined ? +on : base + ext;
+  const base = r2(agreed - disc), ext = p.extras.reduce((s, x) => s + x.rate * x.qty, 0), extNo = p.extras.reduce((s, x) => s + (+x.no_gst ? x.rate * x.qty : 0), 0);
+  const on = v('gst_on'), taxable = on !== null && on !== '' && on !== undefined ? +on : base + ext - extNo;
   const gst = Math.round(taxable * (+v('gst_rate') || 0)) / 100, pre = r2(base + ext + gst);
   const rs = v('round_to'), step = rs === null || rs === undefined || rs === '' ? 1 : +rs, total = step > 0 ? r2(Math.round(pre / step) * step) : pre;
   return { gst, total, ext, disc, base, ro: r2(total - pre) };
@@ -829,8 +830,9 @@ PT.vendors = p => { const min = p.vquotes.length ? Math.min(...p.vquotes.map(v =
   <form class="inset" data-add="vquote" style="margin-top:10px"><div class="grid g3"><label class="f">Vendor *<select name="vendor_id" required>${vendorOpts()}</select></label><label class="f">Quote (₹) *<input type="number" name="amount" required></label><label class="f">Quality note<input name="note"></label></div>
    <div class="row" style="margin-top:8px"><label class="up">⬆ Attach vendor quote<input type="file" name="file" multiple></label><button class="btn ghost sm">+ Add vendor quote</button></div></form>`; };
 PT.extras = p => { const tot = p.extras.reduce((s, x) => s + x.rate * x.qty, 0); return `<p class="sub" style="margin-top:0">Items taken during the expo. They are added to the bill total automatically.</p>
-  ${p.extras.length ? `<div class="tw"><table><tr><th>Item</th><th class="r">Unit rate</th><th class="r">Qty</th><th class="r">Amount</th><th></th></tr>${p.extras.map(x => rowOr('extra', x, 5, `<tr><td>${esc(x.item)}</td><td class="r num">${inr(x.rate)}</td><td class="r num">${num(x.qty)}</td><td class="r num">${inr(x.rate * x.qty)}</td><td class="r">${acts('extra', x.id)}</td></tr>`)).join('')}<tr><td><b>Total extras</b></td><td></td><td></td><td class="r num"><b>${inr(tot)}</b></td><td></td></tr></table></div>` : '<div class="sub">No extras.</div>'}
-  <form class="inset" data-add="extra" style="margin-top:10px"><div class="grid g3"><label class="f">Item name *<input name="item" required placeholder="e.g. Extra spotlight"></label><label class="f">Unit rate (₹) *<input type="number" name="rate" required></label><label class="f">Qty<input type="number" name="qty" value="1" step="0.01"></label></div>
+  ${p.extras.length ? `<div class="tw"><table><tr><th>Item</th><th class="r">Unit rate</th><th class="r">Qty</th><th class="r">Amount</th><th></th></tr>${p.extras.map(x => rowOr('extra', x, 5, `<tr><td>${esc(x.item)}${+x.no_gst ? ' <span class="pill" style="background:#eee;color:#555">No GST</span>' : ''}</td><td class="r num">${inr(x.rate)}</td><td class="r num">${num(x.qty)}</td><td class="r num">${inr(x.rate * x.qty)}</td><td class="r">${acts('extra', x.id)}</td></tr>`)).join('')}<tr><td><b>Total extras</b></td><td></td><td></td><td class="r num"><b>${inr(tot)}</b></td><td></td></tr></table></div>` : '<div class="sub">No extras.</div>'}
+  <form class="inset" data-add="extra" style="margin-top:10px"><div class="grid g3"><label class="f">Item name *<input name="item" required placeholder="e.g. Extra spotlight"></label><label class="f">Unit rate (₹) *<input type="number" name="rate" required></label><label class="f">Qty<input type="number" name="qty" value="1" step="0.01"></label>
+   <label class="f">GST<select name="no_gst"><option value="0">Add 18% GST</option><option value="1">No GST (e.g. cash, no bill)</option></select></label></div>
    <div class="row" style="margin-top:8px"><button class="btn ghost sm">+ Add extra item</button></div></form>`; };
 PT.money = p => `<h3 style="margin-bottom:8px">Received from client</h3>
   ${p.payments.length ? (() => { const tT = p.payments.reduce((a, x) => a + (+x.tds || 0), 0); return `<div class="tw"><table><tr><th>Date</th><th>Mode</th><th>Reference</th><th class="r">In bank</th><th class="r">TDS</th><th class="r">Credited</th><th></th></tr>${p.payments.map(x => { x.bank = r2((+x.amount || 0) - (+x.tds || 0)); return rowOr('payment', x, 7, `<tr><td class="num">${fd(x.pdate)}</td><td>${esc(x.mode)}</td><td class="sub">${esc(x.reference || '')}</td><td class="r num">${inr(x.bank)}</td><td class="r num">${+x.tds ? inr(x.tds) : '<span class="sub">—</span>'}</td><td class="r num"><b>${inr(x.amount)}</b></td><td class="r">${acts('payment', x.id, canDelMoney())}</td></tr>`); }).join('')}

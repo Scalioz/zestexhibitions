@@ -129,7 +129,7 @@ $KINDS = [
   'revision' => ['revisions', ['rdate' => 'd', 'done_by' => 's', 'changes' => 's'], ['rdate', 'changes']],
   'quote' => ['quotes', ['qdate' => 'd', 'amount' => 'n', 'approved_by' => 's', 'notes' => 's'], ['qdate', 'amount']],
   'vquote' => ['vendor_quotes', ['vendor_id' => 'i', 'amount' => 'n', 'note' => 's', 'qdate' => 'd'], ['vendor_id', 'amount']],
-  'extra' => ['extras', ['item' => 's', 'rate' => 'n', 'qty' => 'n', 'added_on' => 'd'], ['item', 'rate']],
+  'extra' => ['extras', ['item' => 's', 'rate' => 'n', 'qty' => 'n', 'added_on' => 'd', 'no_gst' => 'i'], ['item', 'rate']],
   'payment' => ['client_payments', ['pdate' => 'd', 'amount' => 'n', 'tds' => 'n', 'mode' => 's', 'reference' => 's'], ['pdate', 'amount']],   // amount typed = received in bank; TDS is added to it
   'vpayment' => ['vendor_payments', ['vendor_id' => 'i', 'pdate' => 'd', 'amount' => 'n', 'mode' => 's', 'reference' => 's'], ['vendor_id', 'pdate', 'amount']],
   'expense' => ['expenses', ['edate' => 'd', 'category' => 's', 'description' => 's', 'amount' => 'n'], ['edate', 'category', 'amount']],

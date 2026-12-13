@@ -10,8 +10,8 @@ function order_round_to($p) { $r = $p['round_to'] ?? null; return ($r === null |
 function project_bill($p, $extras, $pay, $vpay, $exp, $loss) {
   $agreed = (float) ($p['agreed'] ?? 0); $disc = order_discount($p);
   $base = round($agreed - $disc, 2);   // price after discount
-  $ext = 0; foreach ($extras as $x) $ext += $x['rate'] * $x['qty'];
-  $taxable = ($p['gst_on'] !== null && $p['gst_on'] !== '') ? (float) $p['gst_on'] : $base + $ext;
+  $ext = 0; $extNoGst = 0; foreach ($extras as $x) { $ext += $x['rate'] * $x['qty']; if (!empty($x['no_gst'])) $extNoGst += $x['rate'] * $x['qty']; }   // some extras may be sold without GST
+  $taxable = ($p['gst_on'] !== null && $p['gst_on'] !== '') ? (float) $p['gst_on'] : $base + $ext - $extNoGst;
   $gst = round($taxable * ((float) $p['gst_rate']) / 100, 2);
   $pre = round($base + $ext + $gst, 2); $step = order_round_to($p);
   $total = $step > 0 ? round(round($pre / $step) * $step, 2) : $pre; $ro = round($total - $pre, 2);
@@ -20,7 +20,7 @@ function project_bill($p, $extras, $pay, $vpay, $exp, $loss) {
   $e = array_sum(array_column($exp, 'amount'));
   $l = array_sum(array_column($loss, 'amount'));
   return [
-    'agreed' => $agreed, 'discount' => $disc, 'base' => $base, 'extras' => $ext, 'taxable' => $taxable, 'gst' => $gst, 'round_off' => $ro, 'round_to' => $step, 'total' => $total,
+    'agreed' => $agreed, 'discount' => $disc, 'base' => $base, 'extras' => $ext, 'extras_no_gst' => $extNoGst, 'taxable' => $taxable, 'gst' => $gst, 'round_off' => $ro, 'round_to' => $step, 'total' => $total,
     'received' => $rec, 'balance' => round($total - $rec, 2),
     'vendor_paid' => $vend, 'expenses' => $e, 'losses' => $l,
     'profit' => round($base + $ext + $ro - $vend - $e - $l, 2),
