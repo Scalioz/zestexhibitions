@@ -436,7 +436,12 @@ case 'acc_post_crm':
   if ($byP && $t === 'cpay') fail('A client payment cannot be marked as paid by a partner.');
   tx();
   if ($byP) upd($tbl, $id, ['paid_by_partner' => $byP]);
-  if ($t === 'cpay') $jid = post_journal($x['pdate'], 'Receipt', "Receipt from {$x['company']} for {$x['expo']}" . ($x['reference'] ? " ({$x['reference']})" : ''), [[$money, $x['amount'], 0, ''], [party_account('client', $x['client_id'], $x['company']), 0, $x['amount'], '']], 'cpay', $id, $x['project_id'], $MID);
+  if ($t === 'cpay') { $party = party_account('client', $x['client_id'], $x['company']); $amt = (float) $x['amount']; $tds = max(0, (float) ($x['tds'] ?? 0)); $ref = $x['reference'] ? " ({$x['reference']})" : '';
+    if ($amt < 0)   // refund / reversal: money goes back to the client
+      $jid = post_journal($x['pdate'], 'Payment', "Refund to {$x['company']} for {$x['expo']}$ref", [[$party, -$amt, 0, 'Refund'], [$money, 0, -$amt, 'Refund']], 'cpay', $id, $x['project_id'], $MID);
+    else {   // receipt; TDS the client deducted sits in TDS receivable
+      $lines = [[$money, round($amt - $tds, 2), 0, ''], [$party, 0, $amt, '']]; if ($tds > 0) $lines[] = [acc_sub('tds_in'), $tds, 0, "TDS deducted by {$x['company']}"];
+      $jid = post_journal($x['pdate'], 'Receipt', "Receipt from {$x['company']} for {$x['expo']}$ref", $lines, 'cpay', $id, $x['project_id'], $MID); } }
   elseif ($t === 'vpay') { $vn = val('SELECT name FROM ' . T('vendors') . ' WHERE id = ?', [$x['vendor_id']]) ?? 'Vendor';
     $exp = !empty($in['account_id']) ? acc_of_type($in['account_id'], 'expense') : acc_sub('fab');
     $jid = post_journal($x['pdate'], 'Payment', "Paid $vn for {$x['expo']} ({$x['company']})", [[$exp, $x['amount'], 0, ''], [$money, 0, $x['amount'], '']], 'vpay', $id, $x['project_id'], $MID); }
