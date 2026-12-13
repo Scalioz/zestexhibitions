@@ -781,7 +781,8 @@ case 'child_add':
   if ($k === 'extra' && !$row['added_on']) $row['added_on'] = today();
   if ($k === 'vquote' && !$row['qdate']) $row['qdate'] = today();
   if (in_array($k, ['payment', 'vpayment']) && !$row['mode']) $row['mode'] = 'Bank';
-  if ($k === 'payment') { $row['tds'] = max(0, (float) ($row['tds'] ?? 0)); $row['amount'] = round((float) $row['amount'] + $row['tds'], 2); }   // credited to the bill = in bank + TDS
+  if ($k === 'payment') { $row['tds'] = max(0, (float) ($row['tds'] ?? 0)); $row['amount'] = round(abs((float) $row['amount']) + $row['tds'], 2);   // credited to the bill = in bank + TDS
+    if (!empty($in['data']['refund'])) { $row['amount'] = -round(abs((float) $in['data']['amount']), 2); $row['tds'] = 0; } }   // money given back to the client (reversal) = a minus entry
   if ($k === 'expense') { dup_guard($p['id'], [$row['amount']]); $row['created_by'] = $MID; }
   $id = ins($table, $row);
   if ($k === 'quote') { // latest quote = offered price; enquiry becomes quoted
@@ -799,9 +800,11 @@ case 'child_update':  // correct a mistake in any entry; money changes are logge
   foreach ($fields as $f => $type) if (array_key_exists($f, (array) ($in['data'] ?? []))) $data[$f] = clean($type, $in['data'][$f]);
   foreach ($req as $f) if (array_key_exists($f, $data) && ($data[$f] === null || $data[$f] === '')) fail('Please fill: ' . str_replace('_', ' ', $f));
   if ($k === 'extra' && array_key_exists('qty', $data) && !$data['qty']) $data['qty'] = 1;
-  if ($k === 'payment' && (array_key_exists('amount', $data) || array_key_exists('tds', $data))) {   // form shows "in bank" + TDS
-    $t = max(0, (float) ($data['tds'] ?? $r['tds'] ?? 0)); $bank = array_key_exists('amount', $data) ? (float) $data['amount'] : (float) $r['amount'] - (float) ($r['tds'] ?? 0);
-    $data['tds'] = $t; $data['amount'] = round($bank + $t, 2); }
+  if ($k === 'payment' && (array_key_exists('amount', $data) || array_key_exists('tds', $data) || isset($in['data']['refund']))) {   // form shows "in bank" + TDS, or a refund
+    $refund = isset($in['data']['refund']) ? !empty($in['data']['refund']) : (float) $r['amount'] < 0;
+    $bank = abs(array_key_exists('amount', $data) ? (float) $data['amount'] : (float) $r['amount'] - (float) ($r['tds'] ?? 0));
+    $t = $refund ? 0 : max(0, (float) ($data['tds'] ?? $r['tds'] ?? 0));
+    $data['tds'] = $t; $data['amount'] = $refund ? -round($bank, 2) : round($bank + $t, 2); }
   $changed = array_filter($data, fn($v, $f) => (string) $v !== (string) $r[$f] && !(is_numeric($v) && is_numeric($r[$f]) && (float) $v === (float) $r[$f]), ARRAY_FILTER_USE_BOTH);
   if (!$changed) out(['ok' => true]);
   upd($table, $r['id'], $changed);
