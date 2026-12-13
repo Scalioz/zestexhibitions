@@ -291,7 +291,7 @@ case 'acc_entry':
       else { $credit = acc_of_type($in['account_id'] ?? 0, 'income'); $cn = acc_get($credit)['name']; }
       $lines = [[$money, $amt, 0, "Received from $cn"], [$credit, 0, $amt + $tds, "Received from $cn"]]; if ($tds > 0) $lines[] = [acc_sub('tds_in'), $tds, 0, "TDS deducted by $cn"];
       $jid = post_journal($date, 'Receipt', $narr ?: "Receipt from $cn" . ($proj ? " for {$proj['expo']}" : ''), $lines, null, null, $pid, $MID);
-      if ($proj) { $cp = ins('client_payments', ['project_id' => $pid, 'pdate' => $date, 'amount' => $amt + $tds, 'mode' => mode_of($money), 'reference' => s($in['reference'] ?? null, 120)]); upd('journal', $jid, ['ref_type' => 'cpay', 'ref_id' => $cp]); }
+      if ($proj) { $cp = ins('client_payments', ['project_id' => $pid, 'pdate' => $date, 'amount' => $amt + $tds, 'tds' => $tds, 'mode' => mode_of($money), 'reference' => s($in['reference'] ?? null, 120)]); upd('journal', $jid, ['ref_type' => 'cpay', 'ref_id' => $cp]); }
       break; }
     case 'salary': {
       $u = one('SELECT id, name FROM ' . T('users') . ' WHERE id = ?', [(int) ($in['user_id'] ?? 0)]) ?? fail('Pick the employee.');

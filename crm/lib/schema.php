@@ -301,6 +301,10 @@ function migrate() {
     try { db()->exec('ALTER TABLE ' . T('expos') . ' ADD COLUMN found_auto DATETIME'); } catch (PDOException $e) {}
     set_setting('schema_v', 40);
   }
+  if ($v < 41) {   // client payments: TDS the client deducted (amount stays the total credited to the bill = in bank + TDS)
+    try { db()->exec('ALTER TABLE ' . T('client_payments') . ' ADD COLUMN tds DECIMAL(14,2) NOT NULL DEFAULT 0'); } catch (PDOException $e) {}
+    set_setting('schema_v', 41);
+  }
 }
 function create_cards_tables() {   // business cards read from photos (and contacts added by hand)
   $sqlite = (cfg()['driver'] ?? 'mysql') === 'sqlite';
