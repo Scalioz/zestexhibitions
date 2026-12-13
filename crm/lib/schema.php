@@ -309,6 +309,10 @@ function migrate() {
     try { db()->exec('ALTER TABLE ' . T('extras') . ' ADD COLUMN no_gst TINYINT NOT NULL DEFAULT 0'); } catch (PDOException $e) {}
     set_setting('schema_v', 42);
   }
+  if ($v < 43) {   // vendor payments: what the money was towards (stall / extras / to recover from client / our cost / other) + details
+    foreach (['purpose VARCHAR(20)', 'note VARCHAR(250)'] as $col) { try { db()->exec('ALTER TABLE ' . T('vendor_payments') . ' ADD COLUMN ' . $col); } catch (PDOException $e) {} }
+    set_setting('schema_v', 43);
+  }
 }
 function create_cards_tables() {   // business cards read from photos (and contacts added by hand)
   $sqlite = (cfg()['driver'] ?? 'mysql') === 'sqlite';
