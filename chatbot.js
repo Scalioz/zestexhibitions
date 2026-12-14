@@ -20,13 +20,13 @@
   var PRICING_WORDS = ["price","pricing","cost","rate","rates","budget","quote","quotation","charge","charges","expensive","cheap","how much","fees","fee","estimate","discount"];
 
   var KB = {
-    about: "Zest Exhibitions is a Noida-based exhibition stall design and fabrication company. Design, fabrication, printing, installation and dismantling all happen in-house &mdash; for exhibition stalls, pavilions and commercial interiors, across India and internationally. We've delivered 250+ stalls across 18+ industries.",
+    about: "Zest Exhibitions is a New Delhi-based exhibition stall design and fabrication company. Design, fabrication, printing, installation and dismantling all happen in-house &mdash; for exhibition stalls, pavilions and commercial interiors, across India and internationally. We've delivered 250+ stalls across 18+ industries.",
     services: "We offer Exhibition Stall Design, Exhibition Stall Fabrication &amp; Erection, Modular &amp; Double-Deck Stalls, Country Pavilion Design, Turnkey Solutions, Commercial Interiors, Project Management, Graphic Printing, and Installation/Dismantling/Storage. Want to explore our <a href='services.html'>full services list</a>?",
     portfolio: "We've built for brands like Danone, Mars, Royal Canin, Towa, Amul, Mario Industries and more, across FMCG, manufacturing, technology and government pavilions. Real project photos are on our <a href='portfolio.html'>Portfolio page</a>.",
     why: "Three things clients tell us matter most: No Missed Deadlines (stalls handed over ahead of the organiser's build window), Flawless Finish Quality (everything fabricated in-house under one quality standard), and a Transparent Process (one accountable team from design to teardown, no vendor handoffs).",
     industries: "We work across Manufacturing, MNCs &amp; Corporates, Government Bodies, Event Agencies, Startups and International Brands. More detail on our <a href='industries.html'>Industries page</a>.",
     policies: "We don't outsource fabrication &mdash; everything happens in our own Noida workshop. For international shows we also handle customs, freight and on-ground installation. Full details are in our <a href='privacy.html'>Privacy Policy</a> and <a href='terms.html'>Terms</a>.",
-    contact: "You can reach us at <a href='tel:+919311966189'>+91 93119 66189</a>, <a href='mailto:info@zestexhibitions.com'>info@zestexhibitions.com</a>, or our Noida office at Block-B, 103, B Block, Sector 2, Noida, Uttar Pradesh 201301.",
+    contact: "You can reach us at <a href='tel:+919311966189'>+91 93119 66189</a>, <a href='mailto:info@zestexhibitions.com'>info@zestexhibitions.com</a>, or our head office at G-79/1, Third Floor, Front Side, Glam Apartment, Jasola - Kalindikunj Road, Okhla, New Delhi - 110025. Our fabrication workshop is in Noida.",
     workshop: "Our design studio, fabrication floor and print unit are all under one roof in Noida &mdash; that's how we keep quality and timelines consistent across every build."
   };
 
