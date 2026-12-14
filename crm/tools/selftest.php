@@ -52,7 +52,7 @@ $cl = $S->api('client', ['id' => $c['id'] ?? 0]); $pid = $cl['client']['projects
 ok('order was created', $pid > 0, $e($cl));
 ok('save order fields', empty($S->api('project_save', ['id' => $pid, 'fields' => ['agreed' => '215000', 'offered' => '230000', 'end_date' => date('Y-m-d', strtotime('+22 days')), 'status' => 'quoted']])['error']));
 $v = $A->api('vendor_add', ['name' => "Selftest Vendor $T", 'phone' => '9000000001', 'city' => 'Pune']); ok('add vendor', !empty($v['id']), $e($v));
-foreach ([['payment', ['pdate' => $today, 'amount' => '50000', 'mode' => 'Bank']], ['expense', ['edate' => $today, 'category' => 'Flight', 'amount' => '6500']], ['vpayment', ['vendor_id' => $v['id'] ?? 0, 'pdate' => $today, 'amount' => '40000', 'mode' => 'Bank']], ['extra', ['item' => 'Extra podium', 'rate' => '4000', 'qty' => '1', 'added_on' => $today]]] as [$k, $d]) {
+foreach ([['payment', ['pdate' => $today, 'amount' => '50000', 'mode' => 'Bank']], ['expense', ['edate' => $today, 'category' => 'Flight', 'amount' => '6500']], ['vpayment', ['purpose' => 'stall', 'vendor_id' => $v['id'] ?? 0, 'pdate' => $today, 'amount' => '40000', 'mode' => 'Bank']], ['extra', ['item' => 'Extra podium', 'rate' => '4000', 'qty' => '1', 'added_on' => $today]]] as [$k, $d]) {
   $r = $S->api('child_add', ['project_id' => $pid, 'kind' => $k, 'data' => $d]); ok("add $k on the order", !empty($r['id']) || !empty($r['ok']), $e($r));
 }
 $up = tempnam(sys_get_temp_dir(), 'png') . '.png'; $im = imagecreatetruecolor(1400, 1000); for ($y = 0; $y < 1000; $y += 2) for ($x = 0; $x < 1400; $x += 2) imagefilledrectangle($im, $x, $y, $x + 1, $y + 1, imagecolorallocate($im, ($x + rand(0, 60)) % 256, ($y + rand(0, 60)) % 256, rand(0, 255))); imagepng($im, $up);   // photo-like, ~3 MB

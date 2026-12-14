@@ -779,7 +779,7 @@ case 'acc_vendor': {   // vendor dashboard: agreed (chosen quote) vs paid vs out
     foreach (array_unique(array_merge(array_keys($q[$v['id']] ?? []), array_keys($pay[$v['id']] ?? []))) as $pid) {
       $p = $P[$pid] ?? null; if (!$p) continue;
       $ag = $q[$v['id']][$pid] ?? null; $pd = round($pay[$v['id']][$pid]['paid'] ?? 0, 2); $last = $pay[$v['id']][$pid]['last'] ?? null;
-      $live = is_won($p['status']); $settled = !empty($p['vendor_settled']) || $p['status'] === 'completed';
+      $live = is_won($p['status']); $settled = vendor_is_settled($p);
       $out = ($ag !== null && $live && !$settled) ? max(round($ag - $pd, 2), 0) : 0; $over = $ag !== null ? max(round($pd - $ag, 2), 0) : 0;
       $rows[] = ['project_id' => (int) $pid, 'company' => $p['company'], 'expo' => $p['expo'], 'location' => $p['location'], 'start_date' => $p['start_date'], 'status' => $p['status'],
         'agreed' => $ag, 'paid' => $pd, 'outstanding' => $out, 'over' => $over, 'settled' => $settled ? 1 : 0, 'live' => $live ? 1 : 0, 'last' => $last];

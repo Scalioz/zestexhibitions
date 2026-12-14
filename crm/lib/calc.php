@@ -60,6 +60,8 @@ function bill_to($cid, $gid = 0) {
     if ($g) return ['bill_gst_id' => (int) $g['id'], 'bill_name' => $g['legal_name'], 'bill_gstin' => $g['gstin'] ?: null, 'bill_address' => $g['address'] ?: ($c['location'] ?: $c['city'])]; }
   return ['bill_gst_id' => null, 'bill_name' => $c['company'], 'bill_gstin' => $c['gst_no'] ?: null, 'bill_address' => $c['location'] ?: $c['city']];
 }
+// vendor fully settled? 1 = ticked, 2 = unticked by hand (still owed even after completion), 0 = automatic: a completed order counts as settled
+function vendor_is_settled($p) { $v = (int) ($p['vendor_settled'] ?? 0); return $v === 1 || ($v === 0 && ($p['status'] ?? '') === 'completed'); }
 function is_won($status) { return in_array($status, ['won', 'completed'], true); }
 
 // Working days with no report, between start and end (inclusive)

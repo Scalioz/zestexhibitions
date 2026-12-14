@@ -781,6 +781,7 @@ case 'child_add':
   if ($k === 'extra' && !$row['added_on']) $row['added_on'] = today();
   if ($k === 'vquote' && !$row['qdate']) $row['qdate'] = today();
   if (in_array($k, ['payment', 'vpayment']) && !$row['mode']) $row['mode'] = 'Bank';
+  if ($k === 'extra') $row['no_gst'] = (int) ($row['no_gst'] ?? 0);   // not chosen = add GST as before
   if ($k === 'vpayment') { if (!in_array($row['purpose'], ['stall', 'extras', 'recover', 'cost', 'other'], true)) fail('Pick what this payment is towards.');
     if ($row['purpose'] === 'other' && !$row['note']) fail('Write what this payment is for.'); }
   if ($k === 'payment') { $row['tds'] = max(0, (float) ($row['tds'] ?? 0)); $row['amount'] = round(abs((float) $row['amount']) + $row['tds'], 2);   // credited to the bill = in bank + TDS
@@ -802,6 +803,7 @@ case 'child_update':  // correct a mistake in any entry; money changes are logge
   foreach ($fields as $f => $type) if (array_key_exists($f, (array) ($in['data'] ?? []))) $data[$f] = clean($type, $in['data'][$f]);
   foreach ($req as $f) if (array_key_exists($f, $data) && ($data[$f] === null || $data[$f] === '')) fail('Please fill: ' . str_replace('_', ' ', $f));
   if ($k === 'extra' && array_key_exists('qty', $data) && !$data['qty']) $data['qty'] = 1;
+  if ($k === 'extra' && array_key_exists('no_gst', $data)) $data['no_gst'] = (int) ($data['no_gst'] ?? 0);
   if ($k === 'vpayment' && array_key_exists('purpose', $data) && !in_array($data['purpose'], ['stall', 'extras', 'recover', 'cost', 'other'], true)) fail('Pick what this payment is towards.');
   if ($k === 'vpayment' && ($data['purpose'] ?? $r['purpose']) === 'other' && !($data['note'] ?? $r['note'])) fail('Write what this payment is for.');
   if ($k === 'payment' && (array_key_exists('amount', $data) || array_key_exists('tds', $data) || isset($in['data']['refund']))) {   // form shows "in bank" + TDS, or a refund
