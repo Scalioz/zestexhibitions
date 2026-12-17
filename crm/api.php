@@ -27,7 +27,12 @@ if ($isUpload && empty($_POST) && empty($_FILES) && (int) ($_SERVER['CONTENT_LEN
 $in = $isUpload ? $_POST : (json_decode(file_get_contents('php://input'), true) ?: []);
 $A = $_GET['a'] ?? '';
 $ADMIN = $me['role'] === 'admin';
+$AUDITOR = $me['role'] === 'auditor';
 $MID = (int) $me['id'];
+// Auditor: reads every book, ledger, voucher, invoice and report — changes nothing anywhere. He flags errors for admin instead.
+const AUDIT_READ = ['boot', 'acc_meta', 'acc_home', 'acc_kpi', 'acc_journal', 'acc_accounts', 'acc_report', 'inv_list', 'inv_get', 'acc_claims', 'acc_pay_sheet', 'acc_pay_emp',
+  'acc_partners', 'acc_partner', 'acc_vendors', 'acc_vendor', 'vendors', 'client', 'project', 'password', 'audit_flags', 'audit_flag_save'];
+if ($AUDITOR && !in_array($A, AUDIT_READ, true)) fail('View only — as auditor you can see the books but not change anything. Use “🚩 Flag an issue” to send it to admin.', 403);
 // What this person works on, set per department by admin (Team page):
 // records = clients & orders, leads = expo data research, calls = telecalling, design = design jobs, ops = production jobs, none = daily report only
 $MODULE = $ADMIN ? 'admin' : (setting('dept_modules', default_dept_modules())[$me['department']] ?? 'none');
@@ -40,7 +45,7 @@ $ACC = $ADMIN || in_array('accounts', $MODS, true);
 $RECORD_ACTIONS = ['clients', 'client', 'client_save', 'dup', 'dnq', 'contact_add', 'contact_del', 'project_create', 'project', 'project_save',
   'child_add', 'child_update', 'child_del', 'vq_select'];
 $HANDOVER = !$RECORDS && array_intersect(['leads', 'calls'], $MODS) ? true : false;   // research / telecalling can add a new client and hand it to a sales person
-if (in_array($A, $RECORD_ACTIONS, true) && !$RECORDS && !($HANDOVER && ($A === 'dup' || ($A === 'client_save' && empty($in['id']))))) fail('Your department does not have access to client records.', 403);
+if (in_array($A, $RECORD_ACTIONS, true) && !$RECORDS && !($AUDITOR && in_array($A, ['project', 'client'], true)) && !($HANDOVER && ($A === 'dup' || ($A === 'client_save' && empty($in['id']))))) fail('Your department does not have access to client records.', 403);
 if ($A === 'upload' && !$RECORDS && !in_array($in['entity'] ?? '', ['ritem', 'final', 'wd', 'claim', 'voucher'], true)) fail('Your department does not have access to client records.', 403);
 
 const UPLOAD_MAX_MB = 60;
@@ -62,16 +67,16 @@ function s($v, $max = 2000) { $v = trim((string) ($v ?? '')); return $v === '' ?
 function d($v) { $v = trim((string) ($v ?? '')); return preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) ? $v : null; }
 function n($v) { if ($v === null || $v === '') return null; if (!is_numeric($v)) fail('Please enter a valid number.'); return round((float) $v, 2); }
 function client_row($id) {
-  global $ADMIN, $MID;
+  global $ADMIN, $MID, $AUDITOR;
   $c = one('SELECT * FROM ' . T('clients') . ' WHERE id = ?', [(int) $id]);
   if (!$c) fail('Client not found.', 404);
-  if (!$ADMIN && (int) $c['owner_id'] !== $MID) fail('This client is handled by ' . (users_map()[$c['owner_id']] ?? 'another sales person') . '. Only they and admin can see the details.', 403);
+  if (!$ADMIN && !$AUDITOR && (int) $c['owner_id'] !== $MID) fail('This client is handled by ' . (users_map()[$c['owner_id']] ?? 'another sales person') . '. Only they and admin can see the details.', 403);
   return $c;
 }
 function project_row($id) {
-  global $ADMIN, $MID;
+  global $ADMIN, $MID, $AUDITOR;   // auditor: may open any order to check its money (all changes are refused above)
   $p = one('SELECT * FROM ' . T('projects') . ' WHERE id = ?', [(int) $id]);
-  if (!$p || (!$ADMIN && (int) $p['owner_id'] !== $MID)) fail('Order not found or not yours.', 404);
+  if (!$p || (!$ADMIN && !$AUDITOR && (int) $p['owner_id'] !== $MID)) fail('Order not found or not yours.', 404);
   return $p;
 }
 function files_of($entity, $ids) {
@@ -191,6 +196,7 @@ case 'boot':
     'ref_new' => (int) val('SELECT COUNT(*) FROM ' . T('referrals') . " WHERE assigned_to = ? AND status = 'new'", [$MID]),
     'ref_open' => (int) val('SELECT COUNT(*) FROM ' . T('referrals') . " WHERE assigned_to = ? AND status IN ('new','seen')", [$MID]),
     'claims_attention' => (int) val('SELECT COUNT(*) FROM ' . T('claims') . " WHERE user_id = ? AND status IN ('on_hold','rejected')", [$MID]),
+    'audit_open' => $ADMIN || $AUDITOR ? (int) val('SELECT COUNT(*) FROM ' . T('audit_flags') . " WHERE status = 'open'") : 0,
     'claims_waiting' => $ACC ? (int) val('SELECT COUNT(*) FROM ' . T('claims') . " WHERE status = 'submitted'") : 0,
     'inv_todo' => $ACC ? (int) val('SELECT COUNT(*) FROM ' . T('invoices') . " WHERE status IN ('requested','on_hold','rejected')") : 0,
     'inv_pending' => $ADMIN ? (int) val('SELECT COUNT(*) FROM ' . T('invoices') . " WHERE status = 'pending'") : 0,
@@ -1012,6 +1018,31 @@ case 'users':
   if (!empty($in['catalog'])) out(['sections' => GRANT_SECTIONS, 'pages' => array_map(fn($x) => $x[0], GRANT_PAGES)]);
   out(['users' => array_map(fn($u) => $u + ['extra' => json_decode($u['extra_depts'] ?? '', true) ?: [], 'gmap' => (object) array_map('grant_norm', json_decode($u['grants'] ?? '', true) ?: []), 'gnow' => (object) user_grants($u)], all('SELECT id, name, email, role, designation, department, extra_depts, grants, phone, active, joined_on, shift_start, shift_end FROM ' . T('users') . ' ORDER BY active DESC, name'))]);
 
+case 'audit_flag_save':   // auditor (or admin) flags an error in the books, with how to correct it
+  if (!$AUDITOR && !$ADMIN) fail('Only the auditor can flag issues.', 403);
+  $problem = s($in['problem'] ?? null, 4000) ?? fail('Describe what is wrong.');
+  $id = ins('audit_flags', ['user_id' => $MID, 'page_url' => s($in['page_url'] ?? null, 300), 'page_title' => s($in['page_title'] ?? null, 200), 'ref' => s($in['ref'] ?? null, 200),
+    'severity' => in_array($in['severity'] ?? '', ['high', 'medium', 'low'], true) ? $in['severity'] : 'medium', 'problem' => $problem, 'fix' => s($in['fix'] ?? null, 4000), 'status' => 'open', 'created_at' => now()]);
+  try {   // tell admins (WhatsApp if the gateway is set up, otherwise they see it on the next CRM visit)
+    require_once __DIR__ . '/lib/alerts.php';
+    $txt = "🚩 Auditor flag (" . ($in['severity'] ?? 'medium') . ") from {$me['name']}\n" . ($in['page_title'] ?? '') . ($in['ref'] ? ' · ' . $in['ref'] : '') . "\n\nIssue: " . mb_substr($problem, 0, 600) . (($in['fix'] ?? '') ? "\n\nHow to correct: " . mb_substr($in['fix'], 0, 600) : '') . "\n\nOpen CRM → Auditor flags.";
+    if (function_exists('wa_send_to')) foreach (all('SELECT phone FROM ' . T('users') . " WHERE role = 'admin' AND active = 1") as $u) if (function_exists('al_phone') && ($ph = al_phone($u['phone'] ?? ''))) wa_send_to($ph, $txt);
+  } catch (Throwable $e) {}
+  out(['id' => $id]);
+
+case 'audit_flags':   // auditor: his flags with admin's replies; admin: everything
+  if (!$AUDITOR && !$ADMIN) fail('Not allowed.', 403);
+  $um = users_map(); $rows = all('SELECT * FROM ' . T('audit_flags') . ' ORDER BY (status = \'open\') DESC, id DESC LIMIT 500');
+  foreach ($rows as &$r) { $r['by'] = $um[$r['user_id']] ?? ''; $r['res_by'] = $um[$r['resolved_by']] ?? ''; } unset($r);
+  out(['rows' => $rows]);
+
+case 'audit_flag_update':   // admin: mark fixed / not an issue / reopen, with a note back to the auditor
+  need_admin();
+  $f = one('SELECT * FROM ' . T('audit_flags') . ' WHERE id = ?', [(int) ($in['id'] ?? 0)]) ?? fail('Not found.', 404);
+  $st = in_array($in['status'] ?? '', ['open', 'fixed', 'noissue'], true) ? $in['status'] : $f['status'];
+  upd('audit_flags', $f['id'], ['status' => $st, 'admin_note' => s($in['admin_note'] ?? $f['admin_note'], 2000), 'resolved_by' => $st === 'open' ? null : $MID, 'resolved_at' => $st === 'open' ? null : now()]);
+  out(['ok' => true]);
+
 case 'user_grants':   // admin: switch extra sections / pages on or off for one person, each optionally until a date
   need_admin();
   $u = one('SELECT id, role FROM ' . T('users') . ' WHERE id = ?', [(int) ($in['id'] ?? 0)]) ?? fail('Not found.', 404);
@@ -1025,7 +1056,7 @@ case 'user_save':
   need_admin();
   $data = ['name' => s($in['name'] ?? null, 120), 'designation' => s($in['designation'] ?? null, 120), 'department' => s($in['department'] ?? null, 60), 'phone' => s($in['phone'] ?? null, 30)];
   if (array_key_exists('shift_start', $in)) { require_once __DIR__ . '/lib/att.php'; $data['shift_start'] = att_hm($in['shift_start'] ?? '') ?: null; $data['shift_end'] = att_hm($in['shift_end'] ?? '') ?: null; }
-  $role = ($in['role'] ?? 'employee') === 'admin' ? 'admin' : 'employee';
+  $role = in_array($in['role'] ?? '', ['admin', 'auditor'], true) ? $in['role'] : 'employee';
   if (!$data['name']) fail('Enter the name.');
   if (!$data['department']) fail('Pick a department.');
   $data['extra_depts'] = json_encode(array_values(array_filter(array_unique((array) ($in['extra_depts'] ?? [])), fn($d) => $d !== $data['department'] && in_array($d, setting('departments', []), true))), JSON_UNESCAPED_UNICODE);

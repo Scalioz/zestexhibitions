@@ -313,6 +313,14 @@ function migrate() {
     foreach (['purpose VARCHAR(20)', 'note VARCHAR(250)'] as $col) { try { db()->exec('ALTER TABLE ' . T('vendor_payments') . ' ADD COLUMN ' . $col); } catch (PDOException $e) {} }
     set_setting('schema_v', 43);
   }
+  if ($v < 44) {   // auditor's flags: an error he found in the books + how to correct it, for admin to fix
+    $sqlite = (cfg()['driver'] ?? 'mysql') === 'sqlite';
+    $PK = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT UNSIGNED AUTO_INCREMENT PRIMARY KEY';
+    $E = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+    db()->exec('CREATE TABLE IF NOT EXISTS ' . T('audit_flags') . " (id $PK, user_id INT NOT NULL, page_url VARCHAR(300), page_title VARCHAR(200), ref VARCHAR(200), severity VARCHAR(10) NOT NULL DEFAULT 'medium',
+      problem TEXT NOT NULL, fix TEXT, status VARCHAR(10) NOT NULL DEFAULT 'open', admin_note TEXT, resolved_by INT, resolved_at DATETIME, created_at DATETIME NOT NULL)$E");
+    set_setting('schema_v', 44);
+  }
 }
 function create_cards_tables() {   // business cards read from photos (and contacts added by hand)
   $sqlite = (cfg()['driver'] ?? 'mysql') === 'sqlite';

@@ -5,7 +5,7 @@ require_once __DIR__ . '/lib/calc.php';
 $me = current_user();
 if (!$me) { header('Location: login.php'); exit; }
 $c = one('SELECT * FROM ' . T('clients') . ' WHERE id = ?', [(int) ($_GET['client'] ?? 0)]);
-if (!$c || ($me['role'] !== 'admin' && (int) $c['owner_id'] !== (int) $me['id'])) { http_response_code(404); exit('Client not found.'); }
+if (!$c || (!in_array($me['role'], ['admin', 'auditor'], true) && (int) $c['owner_id'] !== (int) $me['id'])) { http_response_code(404); exit('Client not found.'); }
 
 $ps = all('SELECT * FROM ' . T('projects') . " WHERE client_id = ? AND status IN ('won','completed') ORDER BY COALESCE(start_date, created_at)", [$c['id']]);
 $h = fn($s) => htmlspecialchars((string) ($s ?? ''), ENT_QUOTES);

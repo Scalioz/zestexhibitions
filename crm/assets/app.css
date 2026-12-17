@@ -297,3 +297,8 @@ details.xmon .tw{padding:4px 10px 10px}
 /* page switched on as view only */
 body.ro-view #view table select, body.ro-view #view table input, body.ro-view #view table textarea { pointer-events: none; opacity: .7; }
 body.ro-view #view table button, body.ro-view #view form button, body.ro-view #view .head .row button, body.ro-view #xa-open, body.ro-view #limp-open, body.ro-view [data-lsel], body.ro-view #lsel-all { display: none !important; }
+/* auditor: sees accounts, changes nothing (the server refuses any change too) */
+body.auditor #view :is(#accentry, #jv-edit, #jv-rev, #coaform, #coanew, #pr-form, #px-form, #pk-settle, #pt-add, #pt-pay, #ce-form, #ct-form, #np-form, #ptag, #accsetf, form[data-add], form[data-edit], form[data-invdec], form[data-casave], form[data-cdec]) { display: none !important; }
+body.auditor #view :is(#jl-add, #jv-edit-open, #jv-rev-open, [data-ildel], [data-invsave], #inv-addline, #inv-fill, #inv-target-go, [data-cact], [data-cadel], [data-caedit], [data-post], [data-postskip], [data-coaedit], #pay-post, [data-predel], [data-preedit], [data-ppexp], [data-ptclaim], [data-ptpost], [data-shrev], [data-sprm], #pt-edit, [data-editchild], [data-delchild], #p-del, #vsettle, #merge-open, .head .btn[href="#entry"], .head .btn[href="#invnew"], a[href="#entry"], a[href="#invnew"], a[href="#topost"]) { display: none !important; }
+body.auditor #view #invform :is(input, select, textarea), body.auditor #view .pwork :is(input, select) { pointer-events: none; background: transparent; }
+body.auditor #view .head .row :is(button, a.btn):not(#af-new) { display: none !important; }

@@ -256,13 +256,15 @@ async function route() {
   const r = parseHash();
   C.editing = null; C.leditId = null; C.lxu = '';
   if (isAdmin() && ({ leads: 'leadlog', mydesign: 'jobs', myops: 'jobs' })[r.name]) { location.hash = '#' + ({ leads: 'leadlog', mydesign: 'jobs', myops: 'jobs' })[r.name]; return; }
-  if (!isAdmin() && MODULE_ONLY[r.name] && !MODULE_ONLY[r.name].some(x => (B.modules || [B.module]).includes(x))) { location.hash = '#home'; return; }
+  if (!isAdmin() && !(isAuditor() && AUDIT_ROUTES[r.name]) && MODULE_ONLY[r.name] && !MODULE_ONLY[r.name].some(x => (B.modules || [B.module]).includes(x))) { location.hash = '#home'; return; }
   if (ACC_ROUTES[r.name] && !B.acc) { location.hash = '#home'; return; }
+  if (isAuditor() && !AUDIT_ROUTES[r.name]) { location.hash = '#home'; return; }   // auditor: accounts screens only
+  document.body.classList.toggle('auditor', isAuditor());
   C.grantPage = !isAdmin() && GRANT_ROUTE[r.name] && hasGrant(GRANT_ROUTE[r.name]) ? GRANT_ROUTE[r.name] : null;
   renderNav(r.name);
   const fn = routes[r.name] || routes.home;
-  if ((r.name in ADMIN_ONLY) && !isAdmin() && !C.grantPage) { location.hash = '#home'; return; }
-  if ((r.name in RECORDS_ONLY) && !B.records && !(r.name === 'newclient' && handsOver())) { location.hash = '#home'; return; }
+  if ((r.name in ADMIN_ONLY) && !isAdmin() && !C.grantPage && !(isAuditor() && r.name === 'auditflags')) { location.hash = '#home'; return; }
+  if ((r.name in RECORDS_ONLY) && !B.records && !(isAuditor() && AUDIT_ROUTES[r.name]) && !(r.name === 'newclient' && handsOver())) { location.hash = '#home'; return; }
   draftAfterRender();
   try { await fn(r); roMark(r); attStrip(); draftRestore(); } catch (e) { if (e.message !== 'signed out') view().innerHTML = `<div class="alert bad"><b>Could not load this page</b><span class="m">${esc(e.message)}</span></div>`; }
   DS.set('zcrm-last:' + (B.me?.id || 0), { h: location.hash || '#home', t: Date.now() });
@@ -277,6 +279,8 @@ const asAdmin = k => isAdmin() || (C.grantPage === k && grantEdit(k));
 // page switched on as "view only": show it, but hide / lock the controls that change things (the server refuses them anyway)
 function roMark(r) { const ro = !!C.grantPage && !grantEdit(C.grantPage) && !['lexpo', 'expo'].includes(r.name); document.body.classList.toggle('ro-view', ro);
   if (ro && !$('#ro-note')) view().insertAdjacentHTML('afterbegin', '<div class="alert" id="ro-note"><b>View only</b><span class="m">You can see this page. Changes are made by admin — your own entries you can still edit from your own screens.</span></div>'); }
+const isAuditor = () => B.me && B.me.role === 'auditor';
+const AUDIT_ROUTES = { home: 1, acc: 1, books: 1, invoices: 1, inv: 1, vdash: 1, vendor: 1, partners: 1, partner: 1, payroll: 1, payemp: 1, claims: 1, coa: 1, jv: 1, project: 1, client: 1, account: 1, auditflags: 1 };
 const ADMIN_ONLY = { ratecard: 1, att: 1, invappr: 1, clientlog: 1, saleslog: 1, leadlog: 1, jobs: 1, reportlog: 1, team: 1, formats: 1, settings: 1, dnq: 1 };
 const RECORDS_ONLY = { refs: 1, clients: 1, client: 1, project: 1, newclient: 1, qgen: 1 };
 const ACC_ROUTES = { vdash: 1, vendor: 1, partners: 1, partner: 1, payroll: 1, payemp: 1, acc: 1, entry: 1, jv: 1, invoices: 1, invnew: 1, inv: 1, invappr: 1, claims: 1, topost: 1, books: 1, coa: 1, accset: 1 };
@@ -331,11 +335,14 @@ function renderNav(cur) {
   const map = { qgen: 'clients', jv: 'books', inv: 'invoices', invnew: 'invoices', invd: B.acc ? 'invoices' : 'myinv', estimate: 'estimates', ratecard: 'estimates', acc: isAdmin() ? 'acc' : 'home', client: 'clients', project: 'clients', lexpo: asAdmin('leadlog') ? 'leadlog' : 'leads', expo: asAdmin('expocal') ? 'expocal' : 'myexpos', opsjob: isAdmin() ? 'jobs' : 'myops' };
   const on = map[cur] || cur;
   const L = (k, l, b) => `<a href="#${k}" class="${on === k ? 'on' : ''}">${l}${b ? `<span class="badge">${b}</span>` : ''}</a>`;
-  $('#nav').innerHTML = isAdmin()
+  $('#nav').innerHTML = isAuditor()
+    ? `<div class="sec">Accounts — view only</div>${L('home', 'Accounts dashboard')}${L('books', 'Books & reports')}${L('invoices', 'Invoices')}${L('vdash', 'Vendor dashboard')}${L('partners', 'Business partners')}${L('payroll', 'Payroll & salaries')}${L('claims', 'Expense claims')}${L('coa', 'Chart of accounts')}
+       <div class="sec">Audit</div>${L('auditflags', '🚩 My flags', B.audit_open || '')}`
+    : isAdmin()
     ? `<div class="sec">Overview</div>${L('home', 'Business dashboard')}${L('clientlog', 'Client log')}${L('saleslog', 'Sales log', B.pending_approvals || '')}${L('invappr', 'Invoice approvals', B.inv_pending || '')}${L('expocal', 'Expo calendar')}${L('leadlog', 'Expo data log')}${L('jobs', 'Design & production')}${L('reportlog', 'Daily reports', B.flags || '')}${L('att', 'Attendance', B.att_pending || '')}
        <div class="sec">Records</div>${L('clients', 'All clients')}${L('newclient', '+ New client')}${L('refs', 'Referral leads', B.ref_new || '')}${L('contacts', 'Contacts')}${L('vendors', 'Vendors')}${L('dnq', 'Do-not-quote list')}
        <div class="sec">Accounts</div>${L('acc', 'Accounts dashboard')}${L('claims', 'Expense approvals', B.claims_waiting || '')}${L('entry', '+ New entry')}${L('invoices', 'Invoices', B.inv_todo || '')}${L('topost', 'Post from orders')}${L('payroll', 'Payroll & salaries')}${L('partners', 'Business partners')}${L('vdash', 'Vendor dashboard')}${L('books', 'Books & reports')}${L('coa', 'Chart of accounts')}${L('accset', 'Company settings')}
-       <div class="sec">Admin</div>${L('team', 'Team')}${L('devices', 'Office devices', B.dev_ack || '')}${L('alerts', 'Auto WhatsApp alerts')}${L('formats', 'Report formats')}${L('settings', 'Holidays & lists')}`
+       <div class="sec">Admin</div>${L('auditflags', '🚩 Auditor flags', B.audit_open || '')}${L('team', 'Team')}${L('devices', 'Office devices', B.dev_ack || '')}${L('alerts', 'Auto WhatsApp alerts')}${L('formats', 'Report formats')}${L('settings', 'Holidays & lists')}`
     : (B.modules || []).length > 1 ? multiNav(L)
     : B.module === 'accounts' ? `${L('home', 'Accounts dashboard')}${L('claims', 'Expense approvals', B.claims_waiting || '')}${L('entry', '+ New entry')}${L('vendors', 'Vendors')}${L('invoices', 'Invoices', B.inv_todo || '')}${L('topost', 'Post from orders')}${L('payroll', 'Payroll & salaries')}${L('partners', 'Business partners')}${L('vdash', 'Vendor dashboard')}${L('books', 'Books & reports')}${L('coa', 'Chart of accounts')}${L('accset', 'Company settings')}${L('myatt', 'My attendance', B.att_news || '') + L('report', 'Daily report', B.flags || '')}`
     : B.records ? `${L('home', 'My dashboard')}${L('clients', 'My clients')}${L('newclient', '+ New client')}${L('refs', 'Referral leads', B.ref_new || '')}${L('contacts', 'Contacts')}${L('vendors', 'Vendors')}${L('myinv', 'My invoices', B.inv_attention || '')}${L('myexp', 'My expenses', B.claims_attention || '')}${L('myatt', 'My attendance', B.att_news || '') + L('report', 'Daily report', B.flags || '')}`
@@ -367,7 +374,7 @@ function multiNav(L) {
 }
 
 // ---------- HOME ----------
-routes.home = async () => { await (isAdmin() ? adminHome() : B.module === 'accounts' ? routes.acc() : empHome());
+routes.home = async () => { await (isAdmin() ? adminHome() : isAuditor() ? routes.acc() : B.module === 'accounts' ? routes.acc() : empHome());
   if (!isAdmin() && B.dev_ack) view().insertAdjacentHTML('afterbegin', `<div class="alert warn"><b>Please acknowledge your office device</b><span class="m">${B.dev_ack === 1 ? 'A company device has' : B.dev_ack + ' company devices have'} been given to you. <a href="#mydevices">Open and acknowledge →</a></span></div>`); };
 
 async function empHome() {
@@ -1599,6 +1606,7 @@ const reqWhen = r => `${fd(r.from_date)}${r.to_date !== r.from_date ? ' – ' + 
 const reqPay = r => r.kind === 'leave' && r.split ? (r.split.unpaid ? `<span class="pill p-bad">${num(r.split.unpaid)} day${+r.split.unpaid === 1 ? '' : 's'} unpaid / deductible</span>` : '') + (r.split.paid ? ` <span class="pill p-ok">${num(r.split.paid)} paid</span>` : '') : '';
 
 function attStrip() {
+  if (isAuditor()) { const o = document.getElementById('attstrip'); if (o) o.remove(); return; }   // auditor is not on attendance
   const old = $('#attstrip'); if (old) old.remove();
   if (isAdmin() || !B.att_today || B.att_today.code === 'off') return;
   const t = B.att_today, v = view(); if (!v) return;
@@ -3102,7 +3110,7 @@ routes.team = async () => {
     <label class="f">Phone<input name="phone" value="${esc(ed?.phone)}"></label>
     <label class="f">Shift start <span class="sub" style="font-weight:400">(blank = company time)</span><input type="time" name="shift_start" value="${esc(ed?.shift_start || '')}"></label>
     <label class="f">Shift end<input type="time" name="shift_end" value="${esc(ed?.shift_end || '')}"></label>
-    <label class="f">Access<select name="role"><option value="employee">Employee</option><option value="admin" ${ed?.role === 'admin' ? 'selected' : ''}>Admin (sees everything)</option></select></label>
+    <label class="f">Access<select name="role"><option value="employee">Employee</option><option value="admin" ${ed?.role === 'admin' ? 'selected' : ''}>Admin (sees everything)</option><option value="auditor" ${ed?.role === 'auditor' ? 'selected' : ''}>Auditor (sees all accounts, changes nothing)</option></select></label>
     <label class="f">Date of joining<input type="date" name="joined_on" value="${esc(ed ? ed.joined_on || '' : B.today)}"></label>
     <label class="f">${ed ? 'New password (leave blank to keep)' : 'Password * (min 8)'}<input name="password" type="text" autocomplete="new-password" ${ed ? '' : 'required minlength="8"'}></label>
     ${ed ? `<label class="f">Status<select name="active"><option value="1">Active</option><option value="0" ${+ed.active ? '' : 'selected'}>Disabled (cannot sign in)</option></select></label>` : ''}</div>
@@ -3882,4 +3890,54 @@ function rcRow(i, M) {
 document.addEventListener('click', async e => { if (!e.target.closest('#p-del')) return;
   const r = parseHash(); if (!confirm('Delete this order? Use this only for an order entered by mistake.\n\nIts quotes, revisions and files are removed too. This cannot be undone.')) return;
   const res = await act(() => api('project_del', { id: r.id }), 'Order deleted').catch(() => null); if (res) location.hash = '#client-' + res.client_id; });
+// ===== Auditor: flag an error in the books (with how to correct it); admin sees and closes them =====
+const AF_SEV = { high: ['High', '#991b1b', '#fee2e2'], medium: ['Medium', '#8a5a00', '#fff3c4'], low: ['Low', '#1e3a8a', '#e8eefc'] };
+const AF_ST = { open: ['Open', '#b45309'], fixed: ['Fixed', '#166534'], noissue: ['Not an issue', '#555'] };
+function afButton() {
+  if (!isAuditor() || $('#af-fab')) return;
+  document.body.insertAdjacentHTML('beforeend', `<button id="af-fab" class="btn" style="position:fixed;right:22px;bottom:110px;z-index:60;box-shadow:0 6px 18px rgba(0,0,0,.2)">🚩 Flag an issue</button>`);
+  $('#af-fab').onclick = () => afForm();
+}
+function afForm() {
+  const h1 = $('#view h1'), title = (h1 ? h1.textContent.trim() : document.title).slice(0, 190);
+  document.body.insertAdjacentHTML('beforeend', `<div id="af-modal" style="position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:80;display:flex;align-items:center;justify-content:center;padding:14px">
+   <form class="panel" id="af-form" style="max-width:640px;width:100%;margin:0;max-height:92vh;overflow:auto"><h2>🚩 Flag an issue for admin</h2>
+    <p class="sub" style="margin-top:0">Page: <b>${esc(title)}</b> — the link is attached automatically.</p>
+    <div class="grid g3"><label class="f" style="grid-column:span 2">Which entry / voucher / invoice <span class="sub" style="font-weight:400">(number, date, party)</span><input name="ref" placeholder="e.g. JV-0142 · 12 Dec · Hayaat Ali"></label>
+     <label class="f">How serious<select name="severity"><option value="high">High — wrong figures / tax</option><option value="medium" selected>Medium</option><option value="low">Low — tidy-up</option></select></label></div>
+    <label class="f">What is wrong *<textarea name="problem" rows="4" required placeholder="e.g. Receipt posted to Cash in hand but the client paid by bank (UTR in narration)."></textarea></label>
+    <label class="f">How to correct it<textarea name="fix" rows="4" placeholder="Step by step, e.g. 1. Reverse JV-0142. 2. Re-post the receipt to 1100 · Bank - Current A/c with the same date."></textarea></label>
+    <div class="row" style="margin-top:10px"><button class="btn">Send to admin</button><button type="button" class="btn link" id="af-x">Cancel</button></div></form></div>`);
+  $('#af-x').onclick = () => $('#af-modal').remove();
+  $('#af-form').onsubmit = async e => { e.preventDefault(); const o = Object.fromEntries(new FormData(e.target));
+    const r = await act(() => api('audit_flag_save', { ...o, page_url: location.href, page_title: title }), 'Sent to admin — thank you').catch(() => null);
+    if (r) { $('#af-modal').remove(); B.audit_open = (B.audit_open || 0) + 1; renderNav(parseHash().name); } };
+}
+routes.auditflags = async () => {
+  if (!isAdmin() && !isAuditor()) { location.hash = '#home'; return; }
+  const d = await api('audit_flags'); B.audit_open = d.rows.filter(x => x.status === 'open').length; renderNav('auditflags');
+  const f = C.aff || 'open', list = d.rows.filter(x => f === 'all' || x.status === f), n = k => d.rows.filter(x => k === 'all' || x.status === k).length;
+  view().innerHTML = `<div class="head"><div><h1>${isAdmin() ? 'Auditor flags' : 'My flags'}</h1><p>${isAdmin() ? 'Errors the auditor found in the books, with how to correct them. Fix the entry, then mark it fixed with a short note — the auditor sees your note.' : 'Issues you sent to admin and their replies. Use “🚩 Flag an issue” on any accounts page to add one.'}</p></div>
+    ${isAuditor() ? '<div class="row"><button class="btn" id="af-new">🚩 Flag an issue</button></div>' : ''}</div>
+   <div class="tabs" style="margin-bottom:12px">${[['open', 'Open'], ['fixed', 'Fixed'], ['noissue', 'Not an issue'], ['all', 'All']].map(([k, l]) => `<a href="#auditflags" data-aff="${k}" class="${f === k ? 'on' : ''}">${l} <span class="sub">${n(k)}</span></a>`).join('')}</div>
+   ${list.length ? list.map(x => { const sv = AF_SEV[x.severity] || AF_SEV.medium, st = AF_ST[x.status] || AF_ST.open;
+     return `<div class="panel" style="border-left:4px solid ${sv[1]}"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap">
+       <div><span class="pill" style="background:${sv[2]};color:${sv[1]}">${sv[0]}</span> <b>${esc(x.page_title || 'Accounts')}</b>${x.ref ? ` · ${esc(x.ref)}` : ''}</div>
+       <div class="sub">${esc(x.by)} · ${fd(x.created_at)} ${String(x.created_at).slice(11, 16)} · <b style="color:${st[1]}">${st[0]}</b></div></div>
+      <p style="margin:8px 0 4px;white-space:pre-wrap"><b>Issue:</b> ${esc(x.problem)}</p>
+      ${x.fix ? `<p style="margin:4px 0;white-space:pre-wrap"><b>How to correct:</b> ${esc(x.fix)}</p>` : ''}
+      ${x.page_url ? `<a class="sub" href="${esc(x.page_url)}">Open the page it is about →</a>` : ''}
+      ${x.admin_note || x.status !== 'open' ? `<div class="inset" style="margin-top:8px"><b>Admin:</b> ${esc(x.admin_note || '—')}${x.res_by ? ` <span class="sub">· ${esc(x.res_by)}, ${fd(x.resolved_at)}</span>` : ''}</div>` : ''}
+      ${isAdmin() ? `<div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><input data-afnote="${x.id}" placeholder="Note to the auditor (what you changed)" value="${esc(x.admin_note || '')}" style="flex:1;min-width:240px">
+        ${x.status === 'open' ? `<button class="btn sm" data-afset="${x.id}:fixed">✓ Mark fixed</button><button class="btn ghost sm" data-afset="${x.id}:noissue">Not an issue</button>` : `<button class="btn ghost sm" data-afset="${x.id}:open">Reopen</button>`}</div>` : ''}</div>`; }).join('')
+   : `<div class="panel"><p class="sub" style="margin:0">${f === 'open' ? 'No open flags. 👍' : 'Nothing here.'}</p></div>`}`;
+  if ($('#af-new')) $('#af-new').onclick = () => afForm();
+};
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-aff]'); if (t) { e.preventDefault(); C.aff = t.dataset.aff; return refresh(); }
+  const b = e.target.closest('[data-afset]'); if (!b) return; const [id, status] = b.dataset.afset.split(':');
+  const note = (document.querySelector(`[data-afnote="${id}"]`) || {}).value || '';
+  if (await act(() => api('audit_flag_update', { id, status, admin_note: note }), status === 'fixed' ? 'Marked fixed' : status === 'open' ? 'Reopened' : 'Marked not an issue').catch(() => null)) refresh();
+});
+setInterval(afButton, 1500);
 })();

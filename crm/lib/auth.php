@@ -51,7 +51,9 @@ function grant_norm($v) { return is_array($v) ? ['until' => ($v['until'] ?? '') 
 function user_grants($u) { $g = json_decode($u['grants'] ?? '', true); if (!is_array($g)) return []; $t = date('Y-m-d'); $o = [];
   foreach ($g as $k => $v) { $v = grant_norm($v); if ((isset(GRANT_SECTIONS[$k]) || isset(GRANT_PAGES[$k])) && (!$v['until'] || $v['until'] >= $t)) $o[$k] = $v; }
   return $o; }
-function user_mods($u) { $m = (array) setting('dept_modules', []); $mods = array_map(fn($d) => $m[$d] ?? null, user_depts($u));
+function user_mods($u) { if (($u['role'] ?? '') === 'auditor') return ['accounts'];   // auditor: accounts screens only, view only
+  return user_mods_dept($u); }
+function user_mods_dept($u) { $m = (array) setting('dept_modules', []); $mods = array_map(fn($d) => $m[$d] ?? null, user_depts($u));
   foreach (array_keys(user_grants($u)) as $k) if (isset(GRANT_SECTIONS[$k])) $mods[] = $k;
   return array_values(array_unique(array_filter($mods, fn($v) => $v && $v !== 'none'))); }
 function has_mod($u, $mod) { return in_array($mod, user_mods($u), true); }
