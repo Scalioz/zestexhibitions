@@ -10,6 +10,7 @@ if (!$pub && !$me) { header('Location: login.php'); exit; }
 $isAcc = $pub || $me['role'] === 'admin' || has_mod($me, 'accounts');
 $i = one('SELECT i.*, c.company, c.location, c.city, c.gst_no, c.person, c.phone, c.email, p.expo, p.owner_id FROM ' . T('invoices') . ' i JOIN ' . T('clients') . ' c ON c.id = i.client_id LEFT JOIN ' . T('projects') . ' p ON p.id = i.project_id WHERE i.id = ?', [(int) ($pub ? $pub['ref_id'] : ($_GET['id'] ?? 0))]);
 if (!$i) { http_response_code(404); exit('Invoice not found.'); }
+if (!$pub && $me['role'] === 'auditor' && $i['kind'] !== 'tax') { http_response_code(403); exit('Only tax invoices are shown to the auditor.'); }
 if (!$isAcc && (int) $i['requested_by'] !== (int) $me['id'] && (int) $i['owner_id'] !== (int) $me['id']) { http_response_code(403); exit('This invoice is not yours.'); }
 $ok = $i['status'] === 'issued';
 $fname = preg_replace('/[^A-Za-z0-9]+/', '-', ($i['inv_no'] ?: 'Draft') . ' ' . $i['company']) . '.pdf';

@@ -128,8 +128,9 @@ function inv_issue_do($i) {   // gives the number (kept if a proforma is being r
   return $no;
 }
 function inv_counts() {
+  global $AUDITOR;
   $c = ['todo' => 0, 'pending' => 0, 'changes' => 0, 'issued' => 0, 'cancelled' => 0, 'all' => 0];
-  foreach (all('SELECT status, COUNT(*) AS n FROM ' . T('invoices') . ' GROUP BY status') as $r) {
+  foreach (all('SELECT status, COUNT(*) AS n FROM ' . T('invoices') . ($AUDITOR ? " WHERE kind = 'tax'" : '') . ' GROUP BY status') as $r) {
     $g = ['requested' => 'todo', 'draft' => 'todo', 'pending' => 'pending', 'on_hold' => 'changes', 'rejected' => 'changes', 'issued' => 'issued', 'cancelled' => 'cancelled'][$r['status']] ?? null;
     if ($g) $c[$g] += $r['n']; $c['all'] += $r['n'];
   }
@@ -486,6 +487,7 @@ case 'acc_payments':   // every rupee that went out of bank / cash / petty cash 
 case 'acc_ext_list':   // invoices raised outside the CRM, with the uploaded copy
   need_acc();
   $w = 'e.deleted_at IS NULL'; $p = [];
+  if ($AUDITOR) $in['kind'] = 'tax';
   if (in_array($in['kind'] ?? '', ['proforma', 'tax'], true)) { $w .= ' AND e.kind = ?'; $p[] = $in['kind']; }
   if ($qs = s($in['q'] ?? null, 100)) { $w .= ' AND (e.party LIKE ? OR e.inv_no LIKE ?)'; $p[] = "%$qs%"; $p[] = "%$qs%"; }
   $rows = all('SELECT e.* FROM ' . T('ext_invoices') . " e WHERE $w ORDER BY e.inv_date DESC, e.id DESC LIMIT 1000", $p);
@@ -505,6 +507,44 @@ case 'acc_ext_save':   // accounts / admin: record an invoice raised outside the
     'note' => s($in['note'] ?? null, 300), 'uploaded_by' => $MID, 'created_at' => now()]);
   out(['ok' => true, 'id' => $id]);
 
+case 'acc_vbills':   // bills raised TO us by vendors: uploaded register + bills attached to expense / payment entries
+  need_acc();
+  $from = d($in['from'] ?? null) ?? date('Y-04-01', strtotime(date('n') < 4 ? '-1 year' : 'now')); $to = d($in['to'] ?? null) ?? today();
+  $qs = s($in['q'] ?? null, 100); $um = users_map();
+  $w = 'b.deleted_at IS NULL AND b.bill_date BETWEEN ? AND ?'; $p = [$from, $to];
+  if ($qs) { $w .= ' AND (b.vendor LIKE ? OR b.bill_no LIKE ? OR b.note LIKE ? OR b.towards LIKE ?)'; array_push($p, "%$qs%", "%$qs%", "%$qs%", "%$qs%"); }
+  $bills = all('SELECT b.* FROM ' . T('vendor_bills') . " b WHERE $w ORDER BY b.bill_date DESC, b.id DESC LIMIT 1000", $p);
+  $fs = files_of('vbill', array_column($bills, 'id'));
+  foreach ($bills as &$b) { $b['files'] = $fs[$b['id']] ?? []; $b['by'] = $um[$b['uploaded_by']] ?? '—'; } unset($b);
+  // expense / payment / claim entries in the books, with the bills attached to them (or flagged as missing)
+  $js = all('SELECT j.id, j.jdate, j.vno, j.vtype, j.narration, j.ref_type, j.ref_id FROM ' . T('journal') . " j WHERE j.jdate BETWEEN ? AND ? AND j.vtype IN ('Expense','Payment','Claim') AND j.reversed_by IS NULL ORDER BY j.jdate DESC, j.id DESC LIMIT 2000", [$from, $to]);
+  $vf = files_of('voucher', array_column($js, 'id'));
+  $cids = array_map('intval', array_column(array_filter($js, fn($j) => $j['ref_type'] === 'claim'), 'ref_id')); $cf = files_of('claim', $cids);
+  $amt = []; if ($js) foreach (all('SELECT journal_id, SUM(dr) AS a FROM ' . T('jlines') . ' WHERE journal_id IN (' . implode(',', array_map('intval', array_column($js, 'id'))) . ') GROUP BY journal_id') as $x) $amt[$x['journal_id']] = round((float) $x['a'], 2);
+  $entries = []; $missing = 0;
+  foreach ($js as $j) {
+    $f = array_merge($vf[$j['id']] ?? [], $j['ref_type'] === 'claim' ? ($cf[$j['ref_id']] ?? []) : []);
+    if ($qs && !str_contains(mb_strtolower($j['narration'] . ' ' . $j['vno']), mb_strtolower($qs))) continue;
+    if (!$f) $missing++;
+    if (($in['only'] ?? '') === 'missing' && $f) continue;
+    $entries[] = ['id' => $j['id'], 'date' => $j['jdate'], 'vno' => $j['vno'], 'vtype' => $j['vtype'], 'narration' => $j['narration'], 'amount' => $amt[$j['id']] ?? 0, 'files' => $f];
+  }
+  out(['bills' => $bills, 'entries' => $entries, 'missing' => $missing, 'from' => $from, 'to' => $to]);
+
+case 'acc_vbill_save':   // accounts / admin: a vendor's bill to us (the copy is uploaded right after)
+  need_acc();
+  $vn = s($in['vendor'] ?? null, 200) ?? fail('Enter the vendor name.'); $no = s($in['bill_no'] ?? null, 60) ?? fail('Enter the bill number.');
+  $dt = d($in['bill_date'] ?? null) ?? fail('Enter the bill date.');
+  $tx = round((float) ($in['taxable'] ?? 0), 2); $gst = round((float) ($in['gst'] ?? 0), 2);
+  if ($tx <= 0 || $gst < 0) fail('Enter the amount before GST (and GST, 0 if none).');
+  if (val('SELECT COUNT(*) FROM ' . T('vendor_bills') . ' WHERE vendor = ? AND bill_no = ? AND deleted_at IS NULL', [$vn, $no])) fail("Bill $no from $vn is already uploaded.");
+  $id = ins('vendor_bills', ['vendor' => $vn, 'gstin' => strtoupper((string) s($in['gstin'] ?? null, 20)) ?: null, 'bill_no' => $no, 'bill_date' => $dt, 'taxable' => $tx, 'gst' => $gst, 'total' => round($tx + $gst, 2),
+    'towards' => s($in['towards'] ?? null, 200), 'note' => s($in['note'] ?? null, 300), 'uploaded_by' => $MID, 'created_at' => now()]);
+  out(['ok' => true, 'id' => $id]);
+
+case 'acc_vbill_del':
+  need_admin(); upd('vendor_bills', (int) ($in['id'] ?? 0), ['deleted_at' => now(), 'deleted_by' => $MID]); out(['ok' => true]);
+
 case 'acc_ext_del':   // admin only — kept in the database (hidden), never wiped
   need_admin();
   upd('ext_invoices', (int) ($in['id'] ?? 0), ['deleted_at' => now(), 'deleted_by' => $MID]); out(['ok' => true]);
@@ -513,6 +553,7 @@ case 'inv_list':
   need_acc();
   $g = $in['group'] ?? 'all'; $w = '1=1'; $p = [];
   if (isset(INV_GROUPS[$g])) { $w .= ' AND i.status IN (' . implode(',', array_fill(0, count(INV_GROUPS[$g]), '?')) . ')'; $p = INV_GROUPS[$g]; }
+  if ($AUDITOR) $in['kind'] = 'tax';   // auditor: tax invoices only, never proformas
   if (in_array($in['kind'] ?? '', ['proforma', 'tax'], true)) { $w .= ' AND i.kind = ?'; $p[] = $in['kind']; }
   if ($qs = s($in['q'] ?? null, 100)) { $w .= ' AND (c.company LIKE ? OR i.inv_no LIKE ?)'; $p[] = "%$qs%"; $p[] = "%$qs%"; }
   out(['counts' => inv_counts(), 'invoices' => all('SELECT i.*, c.company, p.expo, u.name AS requester FROM ' . T('invoices') . ' i JOIN ' . T('clients') . ' c ON c.id = i.client_id LEFT JOIN ' . T('projects') . ' p ON p.id = i.project_id LEFT JOIN ' . T('users') . " u ON u.id = i.requested_by WHERE $w ORDER BY i.id DESC LIMIT 500", $p)]);
@@ -555,6 +596,7 @@ case 'inv_request':   // sales asks accounts for a proforma / tax invoice
 
 case 'inv_get':
   $i = inv_row($in['id'] ?? 0); if (!inv_can_see($i)) fail('Not your invoice.', 403);
+  if ($AUDITOR && $i['kind'] !== 'tax') fail('Only tax invoices are shown to the auditor.', 403);
   $i['lines'] = json_decode($i['lines_json'], true) ?: []; unset($i['lines_json']);
   $um = users_map();
   $log = array_map(function ($l) use ($um) { $l['by'] = $um[$l['user_id']] ?? '—'; $s = $l['snap'] ? json_decode($l['snap'], true) : null; $l['changes'] = $s['changes'] ?? []; $l['total'] = $s['data']['total'] ?? null; unset($l['snap']); return $l; },

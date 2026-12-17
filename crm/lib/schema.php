@@ -330,6 +330,15 @@ function migrate() {
       taxable $M NOT NULL DEFAULT 0, gst $M NOT NULL DEFAULT 0, total $M NOT NULL DEFAULT 0, note VARCHAR(300), uploaded_by INT, created_at DATETIME NOT NULL, deleted_at DATETIME, deleted_by INT)$E");
     set_setting('schema_v', 45);
   }
+  if ($v < 46) {   // bills raised to us by vendors (purchase bills), uploaded with their copy
+    $sqlite = (cfg()['driver'] ?? 'mysql') === 'sqlite';
+    $PK = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT UNSIGNED AUTO_INCREMENT PRIMARY KEY';
+    $E = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+    $M = 'DECIMAL(14,2)';
+    db()->exec('CREATE TABLE IF NOT EXISTS ' . T('vendor_bills') . " (id $PK, vendor VARCHAR(200) NOT NULL, gstin VARCHAR(20), bill_no VARCHAR(60) NOT NULL, bill_date DATE NOT NULL,
+      taxable $M NOT NULL DEFAULT 0, gst $M NOT NULL DEFAULT 0, total $M NOT NULL DEFAULT 0, towards VARCHAR(200), note VARCHAR(300), uploaded_by INT, created_at DATETIME NOT NULL, deleted_at DATETIME, deleted_by INT)$E");
+    set_setting('schema_v', 46);
+  }
 }
 function create_cards_tables() {   // business cards read from photos (and contacts added by hand)
   $sqlite = (cfg()['driver'] ?? 'mysql') === 'sqlite';
