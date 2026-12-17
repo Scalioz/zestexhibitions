@@ -280,10 +280,10 @@ const asAdmin = k => isAdmin() || (C.grantPage === k && grantEdit(k));
 function roMark(r) { const ro = !!C.grantPage && !grantEdit(C.grantPage) && !['lexpo', 'expo'].includes(r.name); document.body.classList.toggle('ro-view', ro);
   if (ro && !$('#ro-note')) view().insertAdjacentHTML('afterbegin', '<div class="alert" id="ro-note"><b>View only</b><span class="m">You can see this page. Changes are made by admin — your own entries you can still edit from your own screens.</span></div>'); }
 const isAuditor = () => B.me && B.me.role === 'auditor';
-const AUDIT_ROUTES = { home: 1, acc: 1, books: 1, invoices: 1, inv: 1, vdash: 1, vendor: 1, partners: 1, partner: 1, payroll: 1, payemp: 1, claims: 1, coa: 1, jv: 1, project: 1, client: 1, account: 1, auditflags: 1 };
+const AUDIT_ROUTES = { home: 1, pays: 1, books: 1, invoices: 1, invd: 1, jv: 1, auditflags: 1 };   // auditor: payments made, invoices, books — nothing to enter
 const ADMIN_ONLY = { ratecard: 1, att: 1, invappr: 1, clientlog: 1, saleslog: 1, leadlog: 1, jobs: 1, reportlog: 1, team: 1, formats: 1, settings: 1, dnq: 1 };
 const RECORDS_ONLY = { refs: 1, clients: 1, client: 1, project: 1, newclient: 1, qgen: 1 };
-const ACC_ROUTES = { vdash: 1, vendor: 1, partners: 1, partner: 1, payroll: 1, payemp: 1, acc: 1, entry: 1, jv: 1, invoices: 1, invnew: 1, inv: 1, invappr: 1, claims: 1, topost: 1, books: 1, coa: 1, accset: 1 };
+const ACC_ROUTES = { pays: 1, vdash: 1, vendor: 1, partners: 1, partner: 1, payroll: 1, payemp: 1, acc: 1, entry: 1, jv: 1, invoices: 1, invnew: 1, inv: 1, invappr: 1, claims: 1, topost: 1, books: 1, coa: 1, accset: 1 };
 const MODULE_ONLY = { contacts: ['records', 'ops', 'leads', 'calls'], nearme: ['records', 'ops', 'leads', 'calls'], myinv: ['records'], myexp: ['records', 'ops'],  leads: ['leads', 'calls'], lexpo: ['leads', 'calls'], mydesign: ['design'], myops: ['ops'], opsjob: ['ops', 'records'] };
 const handsOver = () => !isAdmin() && !B.records && (B.modules || [B.module]).some(x => ['leads', 'calls'].includes(x));   // research / telecalling add clients for sales
 // ---- shared expo list: expo name boxes suggest saved expos; picking one fills the dates & place ----
@@ -336,15 +336,15 @@ function renderNav(cur) {
   const on = map[cur] || cur;
   const L = (k, l, b) => `<a href="#${k}" class="${on === k ? 'on' : ''}">${l}${b ? `<span class="badge">${b}</span>` : ''}</a>`;
   $('#nav').innerHTML = isAuditor()
-    ? `<div class="sec">Accounts — view only</div>${L('home', 'Accounts dashboard')}${L('books', 'Books & reports')}${L('invoices', 'Invoices')}${L('vdash', 'Vendor dashboard')}${L('partners', 'Business partners')}${L('payroll', 'Payroll & salaries')}${L('claims', 'Expense claims')}${L('coa', 'Chart of accounts')}
+    ? `<div class="sec">Accounts — view only</div>${L('pays', 'Payments made')}${L('invoices', 'Invoices raised')}${L('books', 'Books & vouchers')}
        <div class="sec">Audit</div>${L('auditflags', '🚩 My flags', B.audit_open || '')}`
     : isAdmin()
     ? `<div class="sec">Overview</div>${L('home', 'Business dashboard')}${L('clientlog', 'Client log')}${L('saleslog', 'Sales log', B.pending_approvals || '')}${L('invappr', 'Invoice approvals', B.inv_pending || '')}${L('expocal', 'Expo calendar')}${L('leadlog', 'Expo data log')}${L('jobs', 'Design & production')}${L('reportlog', 'Daily reports', B.flags || '')}${L('att', 'Attendance', B.att_pending || '')}
        <div class="sec">Records</div>${L('clients', 'All clients')}${L('newclient', '+ New client')}${L('refs', 'Referral leads', B.ref_new || '')}${L('contacts', 'Contacts')}${L('vendors', 'Vendors')}${L('dnq', 'Do-not-quote list')}
-       <div class="sec">Accounts</div>${L('acc', 'Accounts dashboard')}${L('claims', 'Expense approvals', B.claims_waiting || '')}${L('entry', '+ New entry')}${L('invoices', 'Invoices', B.inv_todo || '')}${L('topost', 'Post from orders')}${L('payroll', 'Payroll & salaries')}${L('partners', 'Business partners')}${L('vdash', 'Vendor dashboard')}${L('books', 'Books & reports')}${L('coa', 'Chart of accounts')}${L('accset', 'Company settings')}
+       <div class="sec">Accounts</div>${L('acc', 'Accounts dashboard')}${L('claims', 'Expense approvals', B.claims_waiting || '')}${L('entry', '+ New entry')}${L('invoices', 'Invoices', B.inv_todo || '')}${L('pays', 'Payments made')}${L('topost', 'Post from orders')}${L('payroll', 'Payroll & salaries')}${L('partners', 'Business partners')}${L('vdash', 'Vendor dashboard')}${L('books', 'Books & reports')}${L('coa', 'Chart of accounts')}${L('accset', 'Company settings')}
        <div class="sec">Admin</div>${L('auditflags', '🚩 Auditor flags', B.audit_open || '')}${L('team', 'Team')}${L('devices', 'Office devices', B.dev_ack || '')}${L('alerts', 'Auto WhatsApp alerts')}${L('formats', 'Report formats')}${L('settings', 'Holidays & lists')}`
     : (B.modules || []).length > 1 ? multiNav(L)
-    : B.module === 'accounts' ? `${L('home', 'Accounts dashboard')}${L('claims', 'Expense approvals', B.claims_waiting || '')}${L('entry', '+ New entry')}${L('vendors', 'Vendors')}${L('invoices', 'Invoices', B.inv_todo || '')}${L('topost', 'Post from orders')}${L('payroll', 'Payroll & salaries')}${L('partners', 'Business partners')}${L('vdash', 'Vendor dashboard')}${L('books', 'Books & reports')}${L('coa', 'Chart of accounts')}${L('accset', 'Company settings')}${L('myatt', 'My attendance', B.att_news || '') + L('report', 'Daily report', B.flags || '')}`
+    : B.module === 'accounts' ? `${L('home', 'Accounts dashboard')}${L('claims', 'Expense approvals', B.claims_waiting || '')}${L('entry', '+ New entry')}${L('vendors', 'Vendors')}${L('invoices', 'Invoices', B.inv_todo || '')}${L('pays', 'Payments made')}${L('topost', 'Post from orders')}${L('payroll', 'Payroll & salaries')}${L('partners', 'Business partners')}${L('vdash', 'Vendor dashboard')}${L('books', 'Books & reports')}${L('coa', 'Chart of accounts')}${L('accset', 'Company settings')}${L('myatt', 'My attendance', B.att_news || '') + L('report', 'Daily report', B.flags || '')}`
     : B.records ? `${L('home', 'My dashboard')}${L('clients', 'My clients')}${L('newclient', '+ New client')}${L('refs', 'Referral leads', B.ref_new || '')}${L('contacts', 'Contacts')}${L('vendors', 'Vendors')}${L('myinv', 'My invoices', B.inv_attention || '')}${L('myexp', 'My expenses', B.claims_attention || '')}${L('myatt', 'My attendance', B.att_news || '') + L('report', 'Daily report', B.flags || '')}`
     : `${L('home', 'My dashboard')}${['leads', 'calls'].includes(B.module) ? L('leads', 'Expo data') + L('newclient', '+ New client') + L('contacts', 'Contacts') : B.module === 'design' ? L('mydesign', 'My design jobs') : B.module === 'ops' ? L('myops', 'My production jobs') + L('vendors', 'Vendors') + L('contacts', 'Contacts') + L('myexp', 'My expenses', B.claims_attention || '') : ''}${L('myatt', 'My attendance', B.att_news || '') + L('report', 'Daily report', B.flags || '')}`;
   if (!isAdmin() && B.my_expos_all && !$('#nav a[href="#myexpos"]')) { const first = $('#nav a'); const h = L('myexpos', 'My expos', B.my_expos_n || ''); if (first) first.insertAdjacentHTML('afterend', h); else $('#nav').insertAdjacentHTML('afterbegin', h); }
@@ -374,7 +374,7 @@ function multiNav(L) {
 }
 
 // ---------- HOME ----------
-routes.home = async () => { await (isAdmin() ? adminHome() : isAuditor() ? routes.acc() : B.module === 'accounts' ? routes.acc() : empHome());
+routes.home = async () => { await (isAdmin() ? adminHome() : isAuditor() ? routes.pays() : B.module === 'accounts' ? routes.acc() : empHome());
   if (!isAdmin() && B.dev_ack) view().insertAdjacentHTML('afterbegin', `<div class="alert warn"><b>Please acknowledge your office device</b><span class="m">${B.dev_ack === 1 ? 'A company device has' : B.dev_ack + ' company devices have'} been given to you. <a href="#mydevices">Open and acknowledge →</a></span></div>`); };
 
 async function empHome() {
@@ -2172,16 +2172,64 @@ function invLinesTable(i) {
 
 // accounts: invoice log
 routes.invoices = async () => {
-  const f = C.invf || (C.invf = { group: isAdmin() ? 'all' : 'todo', kind: '', q: '' });
+  const f = C.invf || (C.invf = { group: isAdmin() ? 'all' : isAuditor() ? 'issued' : 'todo', kind: '', q: '' });
+  if (f.group === 'ext') return extInvoices(f);
   const d = await api('inv_list', f); B.inv_todo = (d.counts.todo || 0) + (d.counts.changes || 0); renderNav('invoices');
-  const tabs = [['todo', 'To prepare'], ['pending', 'With admin'], ['changes', 'Needs changes'], ['issued', 'Approved'], ['cancelled', 'Cancelled'], ['all', 'All']];
-  view().innerHTML = `<div class="head"><div><div class="crumb"><a href="#acc">← Accounts</a></div><h1>Invoices</h1><p>Sales requests come here. Prepare, send to admin, and download once approved.</p></div><div class="row"><a class="btn ghost" href="#invnew-proforma">+ Proforma</a><a class="btn ghost" href="#invnew-tax">+ Tax invoice</a></div></div>
+  const tabs = invTabs();
+  view().innerHTML = `<div class="head"><div>${isAuditor() ? '' : '<div class="crumb"><a href="#acc">← Accounts</a></div>'}<h1>Invoices</h1><p>${isAuditor() ? 'Invoices raised from the CRM. Invoices raised outside the CRM are under “Uploaded (raised outside)”.' : 'Sales requests come here. Prepare, send to admin, and download once approved.'}</p></div>${isAuditor() ? '' : '<div class="row"><a class="btn ghost" href="#invnew-proforma">+ Proforma</a><a class="btn ghost" href="#invnew-tax">+ Tax invoice</a></div>'}</div>
   <div class="tabs" style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:0 8px">${tabs.map(([k, l]) => `<a href="#invoices" data-invt="${k}" class="${f.group === k ? 'on' : ''}">${l}${d.counts[k] && k !== 'all' && k !== 'cancelled' ? ` <span class="badge" style="${['todo', 'changes'].includes(k) ? '' : 'background:var(--navy-soft);color:var(--navy)'}">${d.counts[k]}</span>` : ''}</a>`).join('')}</div>
   <form class="panel row" id="invf" style="align-items:flex-end"><label class="f" style="flex:1">Search client / number<input name="q" value="${esc(f.q)}"></label><label class="f">Kind<select name="kind"><option value="">All</option><option value="proforma" ${f.kind === 'proforma' ? 'selected' : ''}>Proforma</option><option value="tax" ${f.kind === 'tax' ? 'selected' : ''}>Tax invoice</option></select></label><button class="btn ghost">Apply</button></form>
   <div class="panel">${d.invoices.length ? `<div class="tw"><table><tr><th>Number</th><th>Kind</th><th>Date</th><th>Client · expo</th><th>Requested by</th><th class="r">Total</th><th>Status</th><th></th></tr>
    ${d.invoices.map(i => `<tr class="click" data-go="invd-${i.id}"><td class="num"><b>${esc(i.inv_no || '—')}</b>${+i.version ? ` <span class="sub">V${i.version}</span>` : ''}</td><td>${invKind(i)}</td><td class="num">${fd(i.inv_date)}</td><td>${esc(i.company)}<div class="sub">${esc(i.expo || '')}</div></td><td>${esc(i.requester || '—')}</td><td class="r num"><b>${inr2(i.total)}</b></td><td>${invPill(i)}</td>
     <td class="r" style="white-space:nowrap">${INV_EDIT.includes(i.status) ? `<a class="btn sm" href="#inv-${i.id}">${i.status === 'requested' ? 'Prepare' : 'Edit'}</a>` : ''}${i.status === 'issued' ? invDl(i) : ''}<a class="btn ghost sm" href="#invd-${i.id}">Details</a></td></tr>`).join('')}</table></div>` : blank('Nothing here.')}</div>`;
   $('#invf').onsubmit = e => { e.preventDefault(); Object.assign(C.invf, Object.fromEntries(new FormData(e.target))); refresh(); };
+};
+const invTabs = () => isAuditor() ? [['issued', 'Approved'], ['cancelled', 'Cancelled'], ['ext', 'Uploaded (raised outside)']]
+  : [['todo', 'To prepare'], ['pending', 'With admin'], ['changes', 'Needs changes'], ['issued', 'Approved'], ['cancelled', 'Cancelled'], ['all', 'All'], ['ext', 'Uploaded (raised outside)']];
+async function extInvoices(f) {   // invoices raised outside the CRM — accounts / admin upload, auditor sees
+  const d = await api('acc_ext_list', { kind: f.kind, q: f.q }); renderNav('invoices');
+  const canAdd = !isAuditor(), sum = k => d.rows.reduce((a, r) => a + +r[k], 0);
+  view().innerHTML = `<div class="head"><div>${isAuditor() ? '' : '<div class="crumb"><a href="#acc">← Accounts</a></div>'}<h1>Invoices</h1><p>Invoices raised outside the CRM (Tally, Excel, Word…), uploaded with their copy.</p></div></div>
+  <div class="tabs" style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:0 8px">${invTabs().map(([k, l]) => `<a href="#invoices" data-invt="${k}" class="${f.group === k ? 'on' : ''}">${l}${k === 'ext' && d.count ? ` <span class="badge" style="background:var(--navy-soft);color:var(--navy)">${d.count}</span>` : ''}</a>`).join('')}</div>
+  ${canAdd ? `<form class="panel" id="extf"><h2>Upload an invoice raised outside the CRM</h2><div class="grid g3">
+    <label class="f">Kind *<select name="kind"><option value="tax">Tax invoice</option><option value="proforma">Proforma</option></select></label>
+    <label class="f">Invoice number *<input name="inv_no" required autocomplete="off"></label><label class="f">Invoice date *<input type="date" name="inv_date" required value="${B.today}"></label>
+    <label class="f">Billed to *<input name="party" required placeholder="Client company name" list="extparty" autocomplete="off"></label><label class="f">Client GSTIN<input name="gstin" maxlength="15"></label>
+    <label class="f">Amount before GST (₹) *<input name="taxable" type="number" step="0.01" min="0.01" required></label><label class="f">GST (₹)<input name="gst" type="number" step="0.01" min="0" value="0"></label>
+    <label class="f">Invoice total<input id="ext-tot" readonly tabindex="-1" style="background:transparent"></label><label class="f">Note<input name="note" placeholder="Optional: expo, order"></label>
+    <label class="f" style="grid-column:1/-1">Invoice copy (PDF or photo) *<input type="file" name="file" required accept=".pdf,image/*,.xlsx,.xls,.doc,.docx"></label></div>
+    <datalist id="extparty">${[...new Set(d.rows.map(r => r.party))].map(p => `<option value="${esc(p)}">`).join('')}</datalist>
+    <div style="margin-top:10px"><button class="btn">⬆ Upload invoice</button></div></form>` : ''}
+  <form class="panel row" id="invf" style="align-items:flex-end"><label class="f" style="flex:1">Search billed to / number<input name="q" value="${esc(f.q)}"></label><label class="f">Kind<select name="kind"><option value="">All</option><option value="proforma" ${f.kind === 'proforma' ? 'selected' : ''}>Proforma</option><option value="tax" ${f.kind === 'tax' ? 'selected' : ''}>Tax invoice</option></select></label><button class="btn ghost">Search</button></form>
+  <div class="panel">${d.rows.length ? `<div class="tw"><table><tr><th>Number</th><th>Kind</th><th>Date</th><th>Billed to</th><th class="r">Before GST</th><th class="r">GST</th><th class="r">Total</th><th>Copy</th><th>Uploaded by</th>${isAdmin() ? '<th></th>' : ''}</tr>
+   ${d.rows.map(r => `<tr><td class="num"><b>${esc(r.inv_no)}</b></td><td>${r.kind === 'tax' ? 'Tax invoice' : 'Proforma'}</td><td class="num">${fd(r.inv_date)}</td><td>${esc(r.party)}${r.gstin ? `<div class="sub">GSTIN ${esc(r.gstin)}</div>` : ''}${r.note ? `<div class="sub">${esc(r.note)}</div>` : ''}</td>
+    <td class="r num">${inr2(r.taxable)}</td><td class="r num">${inr2(r.gst)}</td><td class="r num"><b>${inr2(r.total)}</b></td><td>${r.files.length ? r.files.map(x => `<a href="file.php?id=${x.id}" target="_blank" rel="noopener">📎 Open</a>`).join(' ') : '<span class="sub">—</span>'}</td>
+    <td>${esc(r.by)}<div class="sub">${fd(r.created_at)}</div></td>${isAdmin() ? `<td><button class="btn link" data-extdel="${r.id}" data-no="${esc(r.inv_no)}">Remove</button></td>` : ''}</tr>`).join('')}
+   <tr><td colspan="4"><b>Total (${d.rows.length})</b></td><td class="r num"><b>${inr2(sum('taxable'))}</b></td><td class="r num"><b>${inr2(sum('gst'))}</b></td><td class="r num"><b>${inr2(sum('total'))}</b></td><td colspan="${isAdmin() ? 3 : 2}"></td></tr></table></div>` : blank('No uploaded invoices yet.')}</div>`;
+  $('#invf').onsubmit = e => { e.preventDefault(); Object.assign(C.invf, Object.fromEntries(new FormData(e.target))); refresh(); };
+  const ef = $('#extf'); if (ef) {
+    const tot = () => { $('#ext-tot').value = inr2((+ef.taxable.value || 0) + (+ef.gst.value || 0)); }; ef.addEventListener('input', tot); tot();
+    ef.onsubmit = async e => { e.preventDefault(); const o = Object.fromEntries(new FormData(ef)); const file = ef.querySelector('[name=file]').files[0]; delete o.file;
+      const btn = ef.querySelector('button'); btn.disabled = true;
+      try { const r = await act(() => api('acc_ext_save', o)); await act(() => upload('extinv', r.id, file), 'Invoice ' + o.inv_no + ' uploaded'); refresh(); } catch (er) { btn.disabled = false; } };
+  }
+  view().querySelectorAll('[data-extdel]').forEach(b => b.onclick = async () => { if (!confirm('Remove uploaded invoice ' + b.dataset.no + '?')) return; await act(() => api('acc_ext_del', { id: b.dataset.extdel }), 'Removed'); refresh(); });
+}
+
+// ---------- payments made: everything paid out of bank / cash / petty cash ----------
+routes.pays = async () => {
+  const f = C.payf || (C.payf = { group: '', q: '', from: '', to: '' });
+  const d = await api('acc_payments', f); f.from = d.from; f.to = d.to; renderNav('pays');
+  const tabs = [['', 'All payments'], ['vendor', 'To vendors'], ['other', 'To others']];
+  view().innerHTML = `<div class="head"><div><h1>Payments made</h1><p>Every payment out of bank, cash and petty cash — to vendors and to others (staff, expenses, taxes…). Click a row to see the voucher.</p></div></div>
+  <div class="grid g3" style="margin-bottom:14px"><div class="panel"><div class="sub">To vendors</div><b class="num" style="font-size:22px">${inr2(d.totals.vendor)}</b></div><div class="panel"><div class="sub">To others</div><b class="num" style="font-size:22px">${inr2(d.totals.other)}</b></div><div class="panel"><div class="sub">Total paid out</div><b class="num" style="font-size:22px">${inr2(d.totals.vendor + d.totals.other)}</b></div></div>
+  <div class="tabs" style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:0 8px">${tabs.map(([k, l]) => `<a href="#pays" data-payt="${k}" class="${f.group === k ? 'on' : ''}">${l}</a>`).join('')}</div>
+  <form class="panel row" id="payf" style="align-items:flex-end"><label class="f">From<input type="date" name="from" value="${f.from}"></label><label class="f">To<input type="date" name="to" value="${f.to}"></label><label class="f" style="flex:1">Search paid to / narration / voucher no.<input name="q" value="${esc(f.q)}"></label><button class="btn ghost">Show</button></form>
+  <div class="panel">${d.rows.length ? `<div class="tw"><table><tr><th>Date</th><th>Voucher</th><th>Paid to</th><th>Paid from</th><th>Narration</th><th class="r">Amount</th></tr>
+   ${d.rows.map(r => `<tr class="click" data-go="jv-${r.id}"><td class="num" style="white-space:nowrap">${fd(r.date)}</td><td class="num">${esc(r.vno || '')}<div class="sub">${esc(r.vtype)}</div></td><td><b>${esc(r.paid_to)}</b>${r.group === 'vendor' ? ' <span class="pill p-enquiry">Vendor</span>' : ''}</td><td>${esc(r.paid_from)}</td><td class="sub">${esc(r.narration || '')}</td><td class="r num"><b>${inr2(r.amount)}</b></td></tr>`).join('')}
+   <tr><td colspan="5"><b>Total (${d.rows.length})</b></td><td class="r num"><b>${inr2(d.rows.reduce((a, r) => a + +r.amount, 0))}</b></td></tr></table></div>` : blank('No payments in these dates.')}</div>`;
+  view().querySelectorAll('[data-payt]').forEach(a => a.onclick = e => { e.preventDefault(); C.payf.group = a.dataset.payt; refresh(); });
+  $('#payf').onsubmit = e => { e.preventDefault(); Object.assign(C.payf, Object.fromEntries(new FormData(e.target))); refresh(); };
 };
 routes.invnew = async () => routes.inv({ id: null, kind: location.hash.split('-')[1] || 'proforma' });
 routes.inv = async ({ id, kind }) => {

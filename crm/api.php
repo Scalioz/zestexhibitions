@@ -30,8 +30,8 @@ $ADMIN = $me['role'] === 'admin';
 $AUDITOR = $me['role'] === 'auditor';
 $MID = (int) $me['id'];
 // Auditor: reads every book, ledger, voucher, invoice and report — changes nothing anywhere. He flags errors for admin instead.
-const AUDIT_READ = ['boot', 'acc_meta', 'acc_home', 'acc_kpi', 'acc_journal', 'acc_accounts', 'acc_report', 'inv_list', 'inv_get', 'acc_claims', 'acc_pay_sheet', 'acc_pay_emp',
-  'acc_partners', 'acc_partner', 'acc_vendors', 'acc_vendor', 'vendors', 'client', 'project', 'password', 'audit_flags', 'audit_flag_save'];
+// auditor: payments made, invoices raised (CRM + uploaded), books & vouchers — read only
+const AUDIT_READ = ['boot', 'acc_meta', 'acc_journal', 'acc_accounts', 'acc_report', 'inv_list', 'inv_get', 'acc_payments', 'acc_ext_list', 'password', 'audit_flags', 'audit_flag_save'];
 if ($AUDITOR && !in_array($A, AUDIT_READ, true)) fail('View only — as auditor you can see the books but not change anything. Use “🚩 Flag an issue” to send it to admin.', 403);
 // What this person works on, set per department by admin (Team page):
 // records = clients & orders, leads = expo data research, calls = telecalling, design = design jobs, ops = production jobs, none = daily report only
@@ -853,6 +853,8 @@ case 'upload':
       $cl = one('SELECT user_id, status FROM ' . T('claims') . ' WHERE id = ?', [$eid]);
       if (!$cl || ((int) $cl['user_id'] !== $MID && !$ACC)) fail('Not found', 404);
       if ($cl['status'] === 'approved' && !$ACC) fail('This expense is already approved.', 403); break;
+    case 'extinv':   // copy of an invoice raised outside the CRM
+      if (!$ACC || !val('SELECT COUNT(*) FROM ' . T('ext_invoices') . ' WHERE id = ? AND deleted_at IS NULL', [$eid])) fail('Not found', 404); break;
     case 'voucher':
       if (!$ACC || !val('SELECT COUNT(*) FROM ' . T('journal') . ' WHERE id = ?', [$eid])) fail('Not found', 404); break;
     case 'appr':

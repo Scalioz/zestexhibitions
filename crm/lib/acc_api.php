@@ -451,6 +451,64 @@ case 'acc_post_crm':
 
 // ================= INVOICES =================
 // Flow: sales raises a request → accounts prepares and sends to admin → admin approves (number given, tax invoice posted) / holds / rejects.
+case 'acc_payments':   // every rupee that went out of bank / cash / petty cash — to vendors and to others
+  need_acc();
+  $from = d($in['from'] ?? null) ?? date('Y-04-01', strtotime(date('n') < 4 ? '-1 year' : 'now')); $to = d($in['to'] ?? null) ?? today();
+  $money = array_map('intval', array_column(all('SELECT id FROM ' . T('accounts') . " WHERE sub IN ('bank','cash','petty')"), 'id')) ?: [0];
+  $in_m = implode(',', $money);
+  $js = all('SELECT j.id, j.jdate, j.vno, j.vtype, j.narration, j.created_by, j.ref_type, j.ref_id FROM ' . T('journal') . " j WHERE j.jdate BETWEEN ? AND ? AND j.vtype NOT IN ('Contra','Reversal') AND j.reversed_by IS NULL
+    AND EXISTS (SELECT 1 FROM " . T('jlines') . " l WHERE l.journal_id = j.id AND l.cr > 0 AND l.account_id IN ($in_m)) ORDER BY j.jdate DESC, j.id DESC LIMIT 2000", [$from, $to]);
+  $um = users_map(); $rows = []; $tot = ['vendor' => 0, 'other' => 0];
+  $vpay = []; $vids = array_map('intval', array_column(array_filter($js, fn($j) => $j['ref_type'] === 'vpay'), 'ref_id'));   // vendor payments recorded on orders
+  if ($vids) foreach (all('SELECT vp.id, v.name FROM ' . T('vendor_payments') . ' vp JOIN ' . T('vendors') . ' v ON v.id = vp.vendor_id WHERE vp.id IN (' . implode(',', $vids) . ')') as $x) $vpay[$x['id']] = $x['name'];
+  $ls = []; if ($js) foreach (all('SELECT l.journal_id, l.account_id, l.dr, l.cr, l.memo, a.name, a.sub FROM ' . T('jlines') . ' l JOIN ' . T('accounts') . ' a ON a.id = l.account_id WHERE l.journal_id IN (' . implode(',', array_map('intval', array_column($js, 'id'))) . ')') as $l) $ls[$l['journal_id']][] = $l;
+  $qs = mb_strtolower(trim((string) ($in['q'] ?? '')));
+  foreach ($js as $j) {
+    $L = $ls[$j['id']] ?? []; $amt = 0; $from_a = []; $to_a = []; $vendor = false;
+    foreach ($L as $l) {
+      if ($l['cr'] > 0 && in_array((int) $l['account_id'], $money, true)) { $amt += $l['cr']; $from_a[$l['name']] = 1; }
+      elseif ($l['dr'] > 0) {
+        if ($l['sub'] === 'creditor') { $vendor = true; $to_a[$l['name']] = 1; }
+        elseif ($j['vtype'] === 'Payment' && preg_match('/^Paid to (.+)$/u', (string) $l['memo'], $mm)) { $vendor = true; $to_a[$mm[1] . ' (' . $l['name'] . ')'] = 1; }   // vendor paid from + New entry
+        else $to_a[$l['name']] = 1;
+      }
+    }
+    if ($j['ref_type'] === 'vpay' && isset($vpay[$j['ref_id']])) { $vendor = true; $to_a = [$vpay[$j['ref_id']] . ' (' . implode(', ', array_keys($to_a)) . ')' => 1]; }
+    $r = ['id' => $j['id'], 'date' => $j['jdate'], 'vno' => $j['vno'], 'vtype' => $j['vtype'], 'narration' => $j['narration'], 'paid_to' => implode(', ', array_keys($to_a)), 'paid_from' => implode(', ', array_keys($from_a)),
+      'amount' => round($amt, 2), 'group' => $vendor ? 'vendor' : 'other', 'by' => $um[$j['created_by']] ?? '—'];
+    if ($qs !== '' && !str_contains(mb_strtolower($r['paid_to'] . ' ' . $r['narration'] . ' ' . $r['vno']), $qs)) continue;
+    $tot[$r['group']] += $r['amount'];
+    if (in_array($in['group'] ?? '', ['vendor', 'other'], true) && $r['group'] !== $in['group']) continue;
+    $rows[] = $r;
+  }
+  out(['rows' => $rows, 'from' => $from, 'to' => $to, 'totals' => ['vendor' => round($tot['vendor'], 2), 'other' => round($tot['other'], 2)]]);
+
+case 'acc_ext_list':   // invoices raised outside the CRM, with the uploaded copy
+  need_acc();
+  $w = 'e.deleted_at IS NULL'; $p = [];
+  if (in_array($in['kind'] ?? '', ['proforma', 'tax'], true)) { $w .= ' AND e.kind = ?'; $p[] = $in['kind']; }
+  if ($qs = s($in['q'] ?? null, 100)) { $w .= ' AND (e.party LIKE ? OR e.inv_no LIKE ?)'; $p[] = "%$qs%"; $p[] = "%$qs%"; }
+  $rows = all('SELECT e.* FROM ' . T('ext_invoices') . " e WHERE $w ORDER BY e.inv_date DESC, e.id DESC LIMIT 1000", $p);
+  $fs = files_of('extinv', array_column($rows, 'id')); $um = users_map();
+  foreach ($rows as &$r) { $r['files'] = $fs[$r['id']] ?? []; $r['by'] = $um[$r['uploaded_by']] ?? '—'; } unset($r);
+  out(['rows' => $rows, 'count' => count($rows)]);
+
+case 'acc_ext_save':   // accounts / admin: record an invoice raised outside the CRM (the copy is uploaded right after)
+  need_acc();
+  $no = s($in['inv_no'] ?? null, 60) ?? fail('Enter the invoice number.'); $party = s($in['party'] ?? null, 200) ?? fail('Enter who it was billed to.');
+  $dt = d($in['inv_date'] ?? null) ?? fail('Enter the invoice date.');
+  $kind = ($in['kind'] ?? '') === 'proforma' ? 'proforma' : 'tax';
+  $tx = round((float) ($in['taxable'] ?? 0), 2); $gst = round((float) ($in['gst'] ?? 0), 2);
+  if ($tx <= 0 || $gst < 0) fail('Enter the amount before GST (and GST, 0 if none).');
+  if (val('SELECT COUNT(*) FROM ' . T('ext_invoices') . ' WHERE inv_no = ? AND kind = ? AND deleted_at IS NULL', [$no, $kind])) fail("Invoice $no is already uploaded.");
+  $id = ins('ext_invoices', ['kind' => $kind, 'inv_no' => $no, 'inv_date' => $dt, 'party' => $party, 'gstin' => strtoupper((string) s($in['gstin'] ?? null, 20)) ?: null, 'taxable' => $tx, 'gst' => $gst, 'total' => round($tx + $gst, 2),
+    'note' => s($in['note'] ?? null, 300), 'uploaded_by' => $MID, 'created_at' => now()]);
+  out(['ok' => true, 'id' => $id]);
+
+case 'acc_ext_del':   // admin only — kept in the database (hidden), never wiped
+  need_admin();
+  upd('ext_invoices', (int) ($in['id'] ?? 0), ['deleted_at' => now(), 'deleted_by' => $MID]); out(['ok' => true]);
+
 case 'inv_list':
   need_acc();
   $g = $in['group'] ?? 'all'; $w = '1=1'; $p = [];

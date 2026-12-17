@@ -321,6 +321,15 @@ function migrate() {
       problem TEXT NOT NULL, fix TEXT, status VARCHAR(10) NOT NULL DEFAULT 'open', admin_note TEXT, resolved_by INT, resolved_at DATETIME, created_at DATETIME NOT NULL)$E");
     set_setting('schema_v', 44);
   }
+  if ($v < 45) {   // invoices raised outside the CRM (Tally / Excel / Word) — uploaded so the books and the auditor see them
+    $sqlite = (cfg()['driver'] ?? 'mysql') === 'sqlite';
+    $PK = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT UNSIGNED AUTO_INCREMENT PRIMARY KEY';
+    $E = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+    $M = 'DECIMAL(14,2)';
+    db()->exec('CREATE TABLE IF NOT EXISTS ' . T('ext_invoices') . " (id $PK, kind VARCHAR(10) NOT NULL DEFAULT 'tax', inv_no VARCHAR(60) NOT NULL, inv_date DATE NOT NULL, party VARCHAR(200) NOT NULL, gstin VARCHAR(20),
+      taxable $M NOT NULL DEFAULT 0, gst $M NOT NULL DEFAULT 0, total $M NOT NULL DEFAULT 0, note VARCHAR(300), uploaded_by INT, created_at DATETIME NOT NULL, deleted_at DATETIME, deleted_by INT)$E");
+    set_setting('schema_v', 45);
+  }
 }
 function create_cards_tables() {   // business cards read from photos (and contacts added by hand)
   $sqlite = (cfg()['driver'] ?? 'mysql') === 'sqlite';
