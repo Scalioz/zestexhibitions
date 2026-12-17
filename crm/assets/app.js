@@ -1443,7 +1443,7 @@ function drawQuote() {
 
 // ---------- referral leads (admin hands a lead to a sales person or another admin) ----------
 const REF_ST = { new: ['p-pending', 'new · not opened'], seen: ['p-enquiry', 'opened'], converted: ['p-ok', 'added as client'], closed: ['p-bad', 'closed'] };
-const refPill = r => `<span class="pill ${REF_ST[r.status][0]}">${REF_ST[r.status][1]}</span>`;
+const refPill = r => r.stage === 'won' ? '<span class="pill p-ok">✓ Converted — order won</span>' : r.stage === 'client' ? '<span class="pill p-enquiry">Client added — in talks</span>' : `<span class="pill ${REF_ST[r.status][0]}">${REF_ST[r.status][1]}</span>`;
 const refLead = r => `<b>${esc(r.company)}</b><div>${esc(r.name)} · <a href="tel:${esc(String(r.phone).replace(/[^\d+]/g, ''))}" class="num">${esc(r.phone)}</a></div>${r.area ? `<div class="sub">Area: ${esc(r.area)}</div>` : ''}${r.note ? `<div class="sub">${esc(r.note)}</div>` : ''}`;
 const refHist = r => r.history.length ? `<details style="margin-top:4px"><summary class="sub" style="cursor:pointer">History</summary>${r.history.map(h => `<div class="sub">${fd(h.at)} ${String(h.at).slice(11, 16)} · ${esc(h.text)}</div>`).join('')}</details>` : '';
 function refTake(r) {   // the person it was handed to: add as client / cannot take it up
@@ -1459,7 +1459,7 @@ routes.refs = async () => {
   if (unseen.length) { await Promise.all(unseen.map(r => api('ref_seen', { id: r.id }))); B.ref_new = 0; }
   renderNav('refs');
   const open = (d.counts.new || 0) + (d.counts.seen || 0);
-  const tabs = [['', 'All'], ['new', 'Not opened'], ['seen', 'Opened'], ['converted', 'Added as client'], ['closed', 'Closed']];
+  const tabs = [['', 'All'], ['new', 'Not opened'], ['seen', 'Opened'], ['client', 'Client added — in talks'], ['won', 'Converted (order won)'], ['closed', 'Closed']];
   const T = d.targets, sales = T.filter(u => u.role !== 'admin'), admins = T.filter(u => u.role === 'admin');
   const toOpts = sel => `<option value="">Pick sales person or admin</option><optgroup label="Sales team">${sales.map(u => `<option value="${u.id}" ${+sel === +u.id ? 'selected' : ''}>${esc(u.name)}${u.designation ? ' · ' + esc(u.designation) : ''}</option>`).join('')}</optgroup><optgroup label="Admins">${admins.map(u => `<option value="${u.id}" ${+sel === +u.id ? 'selected' : ''}>${esc(u.name)}${+u.id === +B.me.id ? ' (me)' : ''}</option>`).join('')}</optgroup>`;
   view().innerHTML = `<div class="head"><div><h1>Referral leads</h1><p>${isAdmin() ? 'Leads from your contacts in the market. Hand each one to the sales person or admin best placed to take it up.' : 'Leads handed to you by admin or the research / telecalling team. Call them, then add them as a client — or close with a reason.'}</p></div>${open ? `<span class="pill p-pending">${open} open</span>` : ''}</div>
@@ -1473,7 +1473,7 @@ routes.refs = async () => {
     <td>${isAdmin() ? `<b>${esc(r.to_name)}</b><div class="sub">since ${fd(r.assigned_at)}</div>` : esc(r.by_name)}</td>
     <td>${refPill(r)}${r.status === 'converted' && r.client_id ? `<div><a href="#client-${r.client_id}">${esc(r.client_company || 'Open client')} →</a></div>` : ''}${r.status === 'closed' ? `<div class="sub">${esc(r.closed_reason || '')}</div>` : ''}</td>
     <td style="min-width:220px">${refTake(r)}
-     ${isAdmin() && ['new', 'seen'].includes(r.status) ? `<form class="row" data-refmove="${r.id}" style="margin-top:6px;flex-wrap:nowrap"><select name="assigned_to" aria-label="Hand to someone else" style="min-width:0">${toOpts(r.assigned_to)}</select><button class="btn ghost sm">Reassign</button></form>` : ''}
+     ${isAdmin() && r.stage !== 'won' && r.status !== 'closed' ? `<form class="row" data-refmove="${r.id}" style="margin-top:6px;flex-wrap:nowrap"><select name="assigned_to" aria-label="Hand to someone else" style="min-width:0">${toOpts(r.assigned_to)}</select><button class="btn ghost sm">Reassign</button></form>` : ''}
      ${isAdmin() && ['new', 'seen'].includes(r.status) && +r.assigned_to !== +B.me.id ? waBtn(phoneOf(r.assigned_to), `Hi ${firstName(r.assigned_to)}, I have handed you a referral lead: ${r.name}, ${r.company}${r.area ? ' (' + r.area + ')' : ''} — ${r.phone}.${r.note ? ' ' + r.note : ''}\nOpen: ${crmLink('#refs')}`, 'Notify ' + firstName(r.assigned_to)) : ''}
      ${+r.assigned_to === +B.me.id && ['new', 'seen'].includes(r.status) ? waBtn(r.phone, `Dear ${r.name}, greetings from Zest Exhibitions. `, 'WhatsApp ' + r.name.split(' ')[0]) : ''}
      ${isAdmin() && r.status === 'closed' ? `<button class="btn link" data-refreopen="${r.id}">Reopen</button>` : ''}</td></tr>`).join('')}</table></div>` : blank(isAdmin() ? 'No referral leads yet. Use the form above to hand one to your team.' : 'No referral leads handed to you.')}</div>`;
@@ -3512,7 +3512,9 @@ document.addEventListener('submit', async e => {
   if (f.dataset.cform !== undefined) { e.preventDefault(); const id = +f.dataset.cform; const ok = await act(() => api('card_save', { id, ...Object.fromEntries(new FormData(f)) }), id ? 'Contact updated' : 'Contact added').catch(() => null);
     if (ok) { if (!id && ok.dup) toast('Already in contacts — the existing contact was updated'); C.cedit = null; C.cnew = null; refresh(); } return; }
   if (f.dataset.refclosef) { e.preventDefault(); const ok = await act(() => api('ref_close', { id: f.dataset.refclosef, reason: f.querySelector('[name=reason]').value }), 'Lead closed').catch(() => null); if (ok) { await reboot(); refresh(); } return; }
-  if (f.dataset.refmove) { e.preventDefault(); const ok = await act(() => api('ref_save', { id: f.dataset.refmove, assigned_to: f.querySelector('[name=assigned_to]').value }), 'Lead handed over').catch(() => null); if (ok) { await reboot(); refresh(); } return; }
+  if (f.dataset.refmove) { e.preventDefault(); const rr = (C.refs || []).find(x => +x.id === +f.dataset.refmove);
+    if (rr && rr.client_id && !confirm(`This lead is already a client (${rr.client_company || rr.company}). The client and its open orders will move to the new person too. Continue?`)) return;
+    const ok = await act(() => api('ref_save', { id: f.dataset.refmove, assigned_to: f.querySelector('[name=assigned_to]').value }), rr && rr.client_id ? 'Lead and client handed over' : 'Lead handed over').catch(() => null); if (ok) { await reboot(); refresh(); } return; }
   if (f.id === 'dokf') { e.preventDefault(); const o = Object.fromEntries(new FormData(f)); const ok = await act(() => api('design_client_ok', { project_id: C.project.id, approval_id: e.submitter?.name === 'nover' ? 0 : o.approval_id, on: o.on }), 'Marked: customer approved the design — Generate quote is now open').catch(() => null); if (ok) refresh(); return; }
   if (f.dataset.casave) { e.preventDefault(); const ok = await act(() => api('claim_admin_save', { id: f.dataset.casave, ...Object.fromEntries(new FormData(f)) }), 'Expense updated').catch(() => null); if (ok) { C.caEdit = null; refresh(); } return; }
   if (f.id === 'repeditf') { e.preventDefault(); repCapture(); const ok = await act(() => api('report_admin_save', { id: C.repEdit.id, items: C.repEdit.items }), 'Report updated').catch(() => null); if (ok) { C.repEdit = null; refresh(); } return; }

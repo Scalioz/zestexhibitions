@@ -1334,11 +1334,14 @@ case 'cards_ai_test':
 
 // ----- referral leads -----
 case 'ref_list':   // admin: everything; others: what was handed to me
+  // stages: new · seen · client (added as client, order still enquiry / quoted) · won (an order is won = converted) · closed
   $um = users_map(); $w = $ADMIN && ($in['scope'] ?? '') !== 'mine' ? '1=1' : 'r.assigned_to = ' . $MID;
-  if (in_array($in['status'] ?? '', ['new', 'seen', 'converted', 'closed'], true)) { $w .= ' AND r.status = ?'; $pp = [$in['status']]; } else $pp = [];
-  $rows = all('SELECT r.*, c.company AS client_company FROM ' . T('referrals') . " r LEFT JOIN " . T('clients') . " c ON c.id = r.client_id WHERE $w ORDER BY (r.status IN ('new','seen')) DESC, r.id DESC LIMIT 500", $pp);
+  $WON = "(SELECT COUNT(*) FROM " . T('projects') . " p WHERE p.client_id = r.client_id AND p.status IN ('won','completed'))";
+  $STG = "CASE WHEN r.client_id IS NOT NULL AND r.status <> 'closed' AND $WON > 0 THEN 'won' WHEN r.status = 'converted' THEN 'client' ELSE r.status END";
+  if (in_array($in['status'] ?? '', ['new', 'seen', 'client', 'won', 'closed'], true)) { $w .= " AND $STG = ?"; $pp = [$in['status']]; } else $pp = [];
+  $rows = all("SELECT r.*, c.company AS client_company, $STG AS stage FROM " . T('referrals') . " r LEFT JOIN " . T('clients') . " c ON c.id = r.client_id WHERE $w ORDER BY (r.status IN ('new','seen')) DESC, r.id DESC LIMIT 500", $pp);
   foreach ($rows as &$r) { $r['to_name'] = $um[$r['assigned_to']] ?? '—'; $r['by_name'] = $um[$r['referred_by']] ?? '—'; $r['history'] = json_decode($r['history'] ?? '', true) ?: []; } unset($r);
-  $cnt = []; foreach (all('SELECT status, COUNT(*) AS n FROM ' . T('referrals') . ($ADMIN ? '' : ' WHERE assigned_to = ' . $MID) . ' GROUP BY status') as $x) $cnt[$x['status']] = (int) $x['n'];
+  $cnt = []; foreach (all("SELECT $STG AS st, COUNT(*) AS n FROM " . T('referrals') . ' r' . ($ADMIN ? '' : ' WHERE r.assigned_to = ' . $MID) . " GROUP BY $STG") as $x) $cnt[$x['st']] = (int) $x['n'];
   out(['rows' => $rows, 'counts' => $cnt, 'targets' => $ADMIN ? ref_targets() : []]);
 
 case 'ref_save':   // admin: refer a new lead, or hand an open one to someone else
@@ -1347,10 +1350,17 @@ case 'ref_save':   // admin: refer a new lead, or hand an open one to someone el
   if (!$tu) fail('Pick the sales person or admin who should handle this lead.');
   if (!empty($in['id'])) {
     $r = lock_row('referrals', $in['id']) ?? fail('Not found', 404);
-    if (!in_array($r['status'], ['new', 'seen'], true)) fail('This lead is already ' . $r['status'] . '.');
+    if ($r['status'] === 'closed') fail('This lead is closed — reopen it first.');
+    // a lead is converted only once an order is won; until then admin can hand it (and the client it became) to someone else
+    if ($r['client_id'] && val('SELECT COUNT(*) FROM ' . T('projects') . " WHERE client_id = ? AND status IN ('won','completed')", [$r['client_id']])) fail('This lead is already converted — an order has been won. Use Merge / transfer on the client page instead.');
     if ((int) $r['assigned_to'] === $to) fail('It is already with ' . $tu['name'] . '.');
-    upd('referrals', $r['id'], ['assigned_to' => $to, 'assigned_at' => now(), 'status' => 'new', 'seen_at' => null, 'history' => ref_hist($r, 'Handed to ' . $tu['name'] . ' by ' . $me['name'] . (s($in['note'] ?? null) ? ' — ' . s($in['note'], 500) : ''))]);
-    out(['ok' => true]);
+    $moved = '';
+    if ($r['client_id']) {   // the client made from this lead, with its open orders, goes to the new person too
+      $old = one('SELECT owner_id, company FROM ' . T('clients') . ' WHERE id = ?', [$r['client_id']]);
+      if ($old && (int) $old['owner_id'] !== $to) { upd('clients', $r['client_id'], ['owner_id' => $to]); q('UPDATE ' . T('projects') . " SET owner_id = ? WHERE client_id = ? AND status NOT IN ('won','completed')", [$to, $r['client_id']]); $moved = ' (client ' . $old['company'] . ' and its open orders moved too)'; }
+    }
+    upd('referrals', $r['id'], ['assigned_to' => $to, 'assigned_at' => now(), 'status' => 'new', 'seen_at' => null, 'history' => ref_hist($r, 'Handed to ' . $tu['name'] . ' by ' . $me['name'] . $moved . (s($in['note'] ?? null) ? ' — ' . s($in['note'], 500) : ''))]);
+    out(['ok' => true, 'moved' => (bool) $moved]);
   }
   $row = ['name' => s($in['name'] ?? null, 120) ?? fail('Enter the name of the person.'), 'phone' => s($in['phone'] ?? null, 40) ?? fail('Enter the contact number.'),
     'company' => s($in['company'] ?? null, 200) ?? fail('Enter the company name.'), 'area' => s($in['area'] ?? null, 60), 'note' => s($in['note'] ?? null, 2000)];
