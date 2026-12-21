@@ -13,6 +13,21 @@ function pay_src($v) {
 function money_id($id) { $a = acc_get($id); if (!$a || !in_array($a['sub'], ['bank', 'cash', 'petty'], true)) fail('Pick bank, cash or petty cash.'); return (int) $a['id']; }
 function acc_of_type($id, $type) { $a = acc_get($id); if (!$a || $a['type'] !== $type) fail("Pick an $type account."); return (int) $a['id']; }
 function mode_of($moneyId) { $s = acc_get($moneyId)['sub']; return $s === 'bank' ? 'Bank' : 'Cash'; }
+// Input GST credit on a vendor's bill. The payment to the vendor is booked in full (incl. GST) as a cost;
+// this moves the GST part out of that cost into Input GST, so GST payable = output GST − this input credit.
+function vbill_claim($b, $in) {
+  global $MID;
+  $gst = round((float) $b['gst'], 2); if ($gst <= 0) fail('This bill has no GST to claim.');
+  $vg = gstin_clean($b['gstin'] ?? ''); if (strlen($vg) !== 15) fail('Enter the vendor\'s 15-digit GSTIN — GST credit can only be taken on a bill from a GST-registered vendor.');
+  $ours = gstin_clean(setting('company', [])['gstin'] ?? '');
+  $mode = in_array($in['gst_mode'] ?? '', ['igst', 'cgst_sgst'], true) ? $in['gst_mode'] : (strlen($ours) === 15 && substr($ours, 0, 2) !== substr($vg, 0, 2) ? 'igst' : 'cgst_sgst');
+  $exp = !empty($in['exp_account']) ? acc_of_type($in['exp_account'], 'expense') : acc_sub('fab');
+  $narr = "Input GST on {$b['vendor']} bill {$b['bill_no']} dt " . date('d-m-Y', strtotime($b['bill_date']));
+  $lines = array_merge(gst_lines($gst, $mode, 'in'), [[$exp, 0, $gst, 'GST part moved out of cost']]);
+  $jid = post_journal($b['bill_date'], 'Journal', $narr, $lines, 'vbill', $b['id'], $b['project_id'] ?: null, $MID);
+  upd('vendor_bills', $b['id'], ['journal_id' => $jid, 'gst_mode' => $mode, 'exp_account' => $exp]);
+  return $jid;
+}
 function gst_lines($amt, $mode, $dir) {   // split GST into CGST+SGST or IGST input/output accounts
   if ($amt <= 0) return [];
   $k = $dir === 'in' ? 'gst_in_' : 'gst_out_'; $side = $dir === 'in' ? 1 : 2;
@@ -355,7 +370,9 @@ case 'acc_reverse':
   if ($j['ref_type'] === 'invoice') fail('This came from an invoice. Cancel the invoice instead.');
   if ($j['ref_type'] === 'claim') fail('This came from an approved expense claim and cannot be reversed here. Post a correcting journal instead.');
   $why = s($in['reason'] ?? null, 500) ?? fail('Write why it is being reversed.');
-  tx(); $rid = reverse_journal($j['id'], d($in['date'] ?? null) ?? today(), $why, $MID); db()->commit();
+  tx(); $rid = reverse_journal($j['id'], d($in['date'] ?? null) ?? today(), $why, $MID);
+  if ($j['ref_type'] === 'vbill') q('UPDATE ' . T('vendor_bills') . ' SET journal_id = NULL WHERE id = ?', [(int) $j['ref_id']]);   // credit can be taken again later
+  db()->commit();
   out(['id' => $rid]);
 
 
@@ -515,7 +532,10 @@ case 'acc_vbills':   // bills raised TO us by vendors: uploaded register + bills
   if ($qs) { $w .= ' AND (b.vendor LIKE ? OR b.bill_no LIKE ? OR b.note LIKE ? OR b.towards LIKE ?)'; array_push($p, "%$qs%", "%$qs%", "%$qs%", "%$qs%"); }
   $bills = all('SELECT b.* FROM ' . T('vendor_bills') . " b WHERE $w ORDER BY b.bill_date DESC, b.id DESC LIMIT 1000", $p);
   $fs = files_of('vbill', array_column($bills, 'id'));
-  foreach ($bills as &$b) { $b['files'] = $fs[$b['id']] ?? []; $b['by'] = $um[$b['uploaded_by']] ?? '—'; } unset($b);
+  $pn = []; if ($bills) foreach (all('SELECT p.id, p.expo, c.company FROM ' . T('projects') . ' p JOIN ' . T('clients') . ' c ON c.id = p.client_id WHERE p.id IN (0' . implode('', array_map(fn($x) => ',' . (int) $x, array_filter(array_column($bills, 'project_id')))) . ')') as $x) $pn[$x['id']] = "{$x['expo']} — {$x['company']}";
+  $jv = []; if ($bills) foreach (all('SELECT id, vno FROM ' . T('journal') . ' WHERE id IN (0' . implode('', array_map(fn($x) => ',' . (int) $x, array_filter(array_column($bills, 'journal_id')))) . ')') as $x) $jv[$x['id']] = $x['vno'];
+  foreach ($bills as &$b) { $b['files'] = $fs[$b['id']] ?? []; $b['by'] = $um[$b['uploaded_by']] ?? '—'; $b['order'] = $pn[$b['project_id']] ?? null; $b['claim_vno'] = $jv[$b['journal_id']] ?? null; } unset($b);
+  $itc = round(array_sum(array_map(fn($b) => $b['journal_id'] ? (float) $b['gst'] : 0, $bills)), 2);
   // expense / payment / claim entries in the books, with the bills attached to them (or flagged as missing)
   $js = all('SELECT j.id, j.jdate, j.vno, j.vtype, j.narration, j.ref_type, j.ref_id FROM ' . T('journal') . " j WHERE j.jdate BETWEEN ? AND ? AND j.vtype IN ('Expense','Payment','Claim') AND j.reversed_by IS NULL ORDER BY j.jdate DESC, j.id DESC LIMIT 2000", [$from, $to]);
   $vf = files_of('voucher', array_column($js, 'id'));
@@ -529,7 +549,14 @@ case 'acc_vbills':   // bills raised TO us by vendors: uploaded register + bills
     if (($in['only'] ?? '') === 'missing' && $f) continue;
     $entries[] = ['id' => $j['id'], 'date' => $j['jdate'], 'vno' => $j['vno'], 'vtype' => $j['vtype'], 'narration' => $j['narration'], 'amount' => $amt[$j['id']] ?? 0, 'files' => $f];
   }
-  out(['bills' => $bills, 'entries' => $entries, 'missing' => $missing, 'from' => $from, 'to' => $to]);
+  out(['bills' => $bills, 'itc' => $itc, 'entries' => $entries, 'missing' => $missing, 'from' => $from, 'to' => $to]);
+
+case 'acc_vbill_claim':   // take the input GST credit for an already uploaded bill
+  need_acc(); tx();
+  $b = lock_row('vendor_bills', $in['id'] ?? 0) ?? fail('Not found', 404);
+  if ($b['deleted_at']) fail('This bill was removed.');
+  if ($b['journal_id']) fail('GST credit for this bill is already taken.');
+  vbill_claim($b, $in); db()->commit(); out(['ok' => true]);
 
 case 'acc_vbill_save':   // accounts / admin: a vendor's bill to us (the copy is uploaded right after)
   need_acc();
@@ -538,12 +565,20 @@ case 'acc_vbill_save':   // accounts / admin: a vendor's bill to us (the copy is
   $tx = round((float) ($in['taxable'] ?? 0), 2); $gst = round((float) ($in['gst'] ?? 0), 2);
   if ($tx <= 0 || $gst < 0) fail('Enter the amount before GST (and GST, 0 if none).');
   if (val('SELECT COUNT(*) FROM ' . T('vendor_bills') . ' WHERE vendor = ? AND bill_no = ? AND deleted_at IS NULL', [$vn, $no])) fail("Bill $no from $vn is already uploaded.");
+  if (!empty($in['claim']) && $gst > 0 && strlen(gstin_clean($in['gstin'] ?? '')) !== 15) fail('Enter the vendor\'s 15-digit GSTIN to take GST credit — or untick “Take GST credit” (e.g. unregistered vendor).');
+  tx();
   $id = ins('vendor_bills', ['vendor' => $vn, 'gstin' => strtoupper((string) s($in['gstin'] ?? null, 20)) ?: null, 'bill_no' => $no, 'bill_date' => $dt, 'taxable' => $tx, 'gst' => $gst, 'total' => round($tx + $gst, 2),
-    'towards' => s($in['towards'] ?? null, 200), 'note' => s($in['note'] ?? null, 300), 'uploaded_by' => $MID, 'created_at' => now()]);
+    'towards' => s($in['towards'] ?? null, 200), 'note' => s($in['note'] ?? null, 300), 'uploaded_by' => $MID, 'created_at' => now(),
+    'project_id' => (int) ($in['project_id'] ?? 0) ?: null]);
+  if (!empty($in['claim']) && $gst > 0) vbill_claim(one('SELECT * FROM ' . T('vendor_bills') . ' WHERE id = ?', [$id]), $in);
+  db()->commit();
   out(['ok' => true, 'id' => $id]);
 
-case 'acc_vbill_del':
-  need_admin(); upd('vendor_bills', (int) ($in['id'] ?? 0), ['deleted_at' => now(), 'deleted_by' => $MID]); out(['ok' => true]);
+case 'acc_vbill_del':   // admin: remove; any GST credit taken on it is reversed in the books
+  need_admin(); tx();
+  $b = lock_row('vendor_bills', $in['id'] ?? 0) ?? fail('Not found', 404);
+  if ($b['journal_id'] && !val('SELECT reversed_by FROM ' . T('journal') . ' WHERE id = ?', [$b['journal_id']])) reverse_journal($b['journal_id'], today(), "Vendor bill {$b['bill_no']} ({$b['vendor']}) removed", $MID);
+  upd('vendor_bills', $b['id'], ['deleted_at' => now(), 'deleted_by' => $MID, 'journal_id' => null]); db()->commit(); out(['ok' => true]);
 
 case 'acc_ext_del':   // admin only — kept in the database (hidden), never wiped
   need_admin();

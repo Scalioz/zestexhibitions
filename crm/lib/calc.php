@@ -23,7 +23,8 @@ function project_bill($p, $extras, $pay, $vpay, $exp, $loss) {
     'agreed' => $agreed, 'discount' => $disc, 'base' => $base, 'extras' => $ext, 'extras_no_gst' => $extNoGst, 'taxable' => $taxable, 'gst' => $gst, 'round_off' => $ro, 'round_to' => $step, 'total' => $total,
     'received' => $rec, 'balance' => round($total - $rec, 2),
     'vendor_paid' => $vend, 'expenses' => $e, 'losses' => $l,
-    'profit' => round($base + $ext + $ro - $vend - $e - $l, 2),
+    'vendor_gst_credit' => $vgc = round((float) ($p['vgst_credit'] ?? 0), 2),   // input GST taken on vendor bills of this order — not a cost
+    'profit' => round($base + $ext + $ro - $vend + $vgc - $e - $l, 2),
     'gst_received' => $total > 0 ? round($rec * $gst / $total, 2) : 0,
   ];
 }
@@ -38,6 +39,8 @@ function bills_for($projects) {
     foreach (all('SELECT * FROM ' . T($table) . " WHERE project_id IN ($in)") as $r) $g[$r['project_id']][] = $r;
     return $g;
   };
+  $vg = []; foreach (all('SELECT project_id, SUM(gst) AS g FROM ' . T('vendor_bills') . " WHERE project_id IN ($in) AND journal_id IS NOT NULL AND deleted_at IS NULL GROUP BY project_id") as $r) $vg[$r['project_id']] = $r['g'];
+  foreach ($projects as &$pp) $pp['vgst_credit'] = $vg[$pp['id']] ?? 0; unset($pp);
   $ex = $grp('extras'); $pa = $grp('client_payments'); $vp = $grp('vendor_payments'); $es = $grp('expenses'); $lo = $grp('losses');
   $out = [];
   foreach ($projects as $p) {

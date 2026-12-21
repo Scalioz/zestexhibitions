@@ -737,6 +737,7 @@ case 'project':
     'quote' => files_of('quote', array_column($p['quotes'], 'id')), 'vquote' => files_of('vquote', array_column($p['vquotes'], 'id')),
     'revision' => files_of('revision', array_column($p['revisions'], 'id')),
   ];
+  $p['vgst_credit'] = (float) val('SELECT COALESCE(SUM(gst), 0) FROM ' . T('vendor_bills') . ' WHERE project_id = ? AND journal_id IS NOT NULL AND deleted_at IS NULL', [$id]);
   $p['bill'] = project_bill($p, $p['extras'], $p['payments'], $p['vpayments'], $p['expenses'], $p['losses']);
   $um = users_map();
   $p['designer'] = $um[$p['designer_id']] ?? null; $p['ops_person'] = $um[$p['ops_id']] ?? null;

@@ -339,6 +339,10 @@ function migrate() {
       taxable $M NOT NULL DEFAULT 0, gst $M NOT NULL DEFAULT 0, total $M NOT NULL DEFAULT 0, towards VARCHAR(200), note VARCHAR(300), uploaded_by INT, created_at DATETIME NOT NULL, deleted_at DATETIME, deleted_by INT)$E");
     set_setting('schema_v', 46);
   }
+  if ($v < 47) {   // vendor bills: link to an order, GST type, expense head, and the journal that takes the input GST credit
+    foreach (['project_id INT', 'gst_mode VARCHAR(10)', 'exp_account INT', 'journal_id INT'] as $c) db()->exec('ALTER TABLE ' . T('vendor_bills') . ' ADD COLUMN ' . $c);
+    set_setting('schema_v', 47);
+  }
 }
 function create_cards_tables() {   // business cards read from photos (and contacts added by hand)
   $sqlite = (cfg()['driver'] ?? 'mysql') === 'sqlite';
