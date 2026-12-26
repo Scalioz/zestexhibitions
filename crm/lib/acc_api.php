@@ -23,7 +23,7 @@ function vbill_claim($b, $in) {
   $mode = in_array($in['gst_mode'] ?? '', ['igst', 'cgst_sgst'], true) ? $in['gst_mode'] : (strlen($ours) === 15 && substr($ours, 0, 2) !== substr($vg, 0, 2) ? 'igst' : 'cgst_sgst');
   $exp = !empty($in['exp_account']) ? acc_of_type($in['exp_account'], 'expense') : acc_sub('fab');
   $narr = "Input GST on {$b['vendor']} bill {$b['bill_no']} dt " . date('d-m-Y', strtotime($b['bill_date']));
-  $lines = array_merge(gst_lines($gst, $mode, 'in'), [[$exp, 0, $gst, 'GST part moved out of cost']]);
+  $lines = array_merge(gst_lines($gst, $mode, 'in'), [[$exp, 0, $gst, 'GST part moved to Input GST']]);
   $jid = post_journal($b['bill_date'], 'Journal', $narr, $lines, 'vbill', $b['id'], $b['project_id'] ?: null, $MID);
   upd('vendor_bills', $b['id'], ['journal_id' => $jid, 'gst_mode' => $mode, 'exp_account' => $exp]);
   return $jid;

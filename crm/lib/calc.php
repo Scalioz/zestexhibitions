@@ -23,8 +23,9 @@ function project_bill($p, $extras, $pay, $vpay, $exp, $loss) {
     'agreed' => $agreed, 'discount' => $disc, 'base' => $base, 'extras' => $ext, 'extras_no_gst' => $extNoGst, 'taxable' => $taxable, 'gst' => $gst, 'round_off' => $ro, 'round_to' => $step, 'total' => $total,
     'received' => $rec, 'balance' => round($total - $rec, 2),
     'vendor_paid' => $vend, 'expenses' => $e, 'losses' => $l,
-    'vendor_gst_credit' => $vgc = round((float) ($p['vgst_credit'] ?? 0), 2),   // input GST taken on vendor bills of this order — not a cost
-    'profit' => round($base + $ext + $ro - $vend + $vgc - $e - $l, 2),
+    'vendor_gst_credit' => round((float) ($p['vgst_credit'] ?? 0), 2),   // shown for info only — never part of profit
+    // profit = order value without GST − (vendor cost + project expenses) − losses. No GST, no round-off.
+    'profit' => round($base + $ext - $vend - $e - $l, 2),
     'gst_received' => $total > 0 ? round($rec * $gst / $total, 2) : 0,
   ];
 }
