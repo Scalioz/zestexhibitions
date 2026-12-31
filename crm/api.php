@@ -455,13 +455,14 @@ case 'clients':
     foreach ($ps as $pr) {
       $a = &$agg[$pr['client_id']]; $a = $a ?? ['orders' => 0, 'won' => 0, 'business' => 0, 'due' => 0, 'ongoing' => 0, 'completed' => 0];
       $a['orders']++; if ($pr['status'] === 'won') $a['ongoing']++; if ($pr['status'] === 'completed') $a['completed']++;   // won = work going on
+      if (in_array($pr['status'], ['enquiry', 'quoted'], true)) $a['live'][] = ['id' => (int) $pr['id'], 'expo' => $pr['expo'], 'status' => $pr['status'], 'kind' => $pr['kind'] ?? 'expo', 'total' => $b[$pr['id']]['total']];   // still in talks
       if (is_won($pr['status'])) { $a['won']++; $a['business'] += $b[$pr['id']]['total']; $a['due'] += $b[$pr['id']]['balance']; }
       unset($a);
     }
     $um = users_map();
     foreach ($cs as &$c) { $c += $agg[$c['id']] ?? ['orders' => 0, 'won' => 0, 'business' => 0, 'due' => 0, 'ongoing' => 0, 'completed' => 0]; $c['owner'] = $um[$c['owner_id']] ?? '—';
       if (!$ADMIN && (int) $c['owner_id'] !== $MID)   // someone else's client: name only
-        $c = ['id' => (int) $c['id'], 'company' => $c['company'], 'person' => $c['person'], 'designation' => $c['designation'], 'city' => $c['city'], 'owner' => $c['owner'], 'owner_id' => (int) $c['owner_id'], 'dnq' => $c['dnq'], 'ongoing' => $c['ongoing'], 'completed' => $c['completed'], 'locked' => 1]; }
+        $c = ['id' => (int) $c['id'], 'company' => $c['company'], 'person' => $c['person'], 'designation' => $c['designation'], 'city' => $c['city'], 'owner' => $c['owner'], 'owner_id' => (int) $c['owner_id'], 'dnq' => $c['dnq'], 'ongoing' => $c['ongoing'], 'completed' => $c['completed'], 'live' => array_map(fn($x) => ['expo' => $x['expo'], 'status' => $x['status'], 'kind' => $x['kind']], $c['live'] ?? []), 'locked' => 1]; }
     unset($c);
   }
   out(['clients' => $cs, 'counts' => $counts, 'kind' => isset($kinds[$kind]) ? $kind : 'all', 'capped' => count($cs) >= $LIM ? $LIM : 0]);
