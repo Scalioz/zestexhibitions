@@ -8,7 +8,8 @@ require_once __DIR__ . '/att.php';
 function alerts_cfg() {
   $d = ['att' => ['on' => 1, 'auto' => 1, 'times' => '', 'group' => 1, 'users' => [], 'extra' => ''],
         'rep' => ['on' => 1, 'time' => '19:30', 'group' => 1, 'users' => [], 'extra' => '', 'dm' => 1],
-        'sales' => ['on' => 1, 'time' => '20:00', 'group' => 1, 'users' => [], 'extra' => '', 'dm' => 0, 'month' => 1]];
+        'sales' => ['on' => 1, 'time' => '20:00', 'group' => 1, 'users' => [], 'extra' => '', 'dm' => 0, 'month' => 1],
+        'hol' => ['on' => 1, 'time' => '18:00', 'group' => 1, 'users' => [], 'extra' => '', 'dm' => 1, 'announce' => 1]];   // holiday tomorrow
   $s = (array) setting('alerts', []);
   foreach ($d as $k => $v) $d[$k] = array_replace($v, array_intersect_key((array) ($s[$k] ?? []), $v));
   return $d;
@@ -122,6 +123,24 @@ function alert_sales_text($d = null, $withMonth = true) {
   return $t;
 }
 
+// ---------- holiday tomorrow ----------
+function alert_hol_for($d) { return one('SELECT hdate, reason FROM ' . T('holidays') . ' WHERE hdate = ?', [$d]); }
+function alert_hol_text($h) {
+  $back = $h['hdate']; do { $back = date('Y-m-d', strtotime($back . ' +1 day')); } while (!is_working_day($back));   // first working day after the holiday (skips week-offs too)
+  return '🎉 *Holiday — ' . date('l, d M Y', strtotime($h['hdate'])) . '*' . "
+" . $h['reason'] . "
+Office is closed. No attendance or daily report needed that day.
+We reopen on " . date('l, d M', strtotime($back)) . ".
+— Zest Exhibitions";
+}
+function alert_hol_people() { return array_values(array_filter(all('SELECT id, name, phone FROM ' . T('users') . " WHERE active = 1 AND role <> 'auditor' ORDER BY name"), fn($u) => al_phone($u['phone']))); }
+function alert_hol_send($h, $intro = '') {   // group / chosen people + (if ticked) every staff member on their own WhatsApp
+  $c = alerts_cfg()['hol']; $t = alert_hol_text($h); $n = alert_send('hol', $intro . $t); $done = array_flip(alert_targets('hol'));
+  if (!empty($c['dm'])) foreach (alert_hol_people() as $u) { $p = al_phone($u['phone']); if (isset($done[$p])) continue; if (wa_send_to($p, 'Hi ' . al_first($u['name']) . ",
+" . $intro . $t)) $n++; }
+  return $n;
+}
+
 // ---------- the clock: runs once a minute from CRM requests and from the cron job ----------
 function alerts_tick() {
   if (setting('alerts_tick') === date('Y-m-d H:i')) return; set_setting('alerts_tick', date('Y-m-d H:i'));
@@ -135,6 +154,11 @@ function alerts_tick() {
     $save(); $r = alert_rep_rows($d);
     if ($r['missing'] || $r['done']) alert_send('rep', alert_rep_text($d));
     if (!empty($c['rep']['dm'])) foreach ($r['missing'] as $u) if ($p = al_phone($u['phone'])) wa_send_to($p, 'Hi ' . al_first($u['name']) . ", your daily report for today (" . date('d M') . ") is not in the CRM yet. Please submit it before you leave. 🙏\n— Zest CRM");
+  }
+  if (!empty($c['hol']['on']) && ($hm = att_hm($c['hol']['time'])) && $due("hol@$hm", $hm)) {   // evening before a declared holiday
+    $save(); if ($h = alert_hol_for(date('Y-m-d', strtotime($d . ' +1 day')))) alert_hol_send($h, "Reminder: tomorrow is a holiday.
+
+");
   }
   if (!empty($c['sales']['on']) && ($hm = att_hm($c['sales']['time'])) && $due("sales@$hm", $hm)) {
     $save(); $s = alert_sales_data($d);

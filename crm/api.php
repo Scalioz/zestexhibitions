@@ -1558,7 +1558,13 @@ case 'holiday_add':
   $hd = d($in['hdate'] ?? null); $rs = s($in['reason'] ?? null, 160);
   if (!$hd || !$rs) fail('Enter date and reason.');
   if (val('SELECT COUNT(*) FROM ' . T('holidays') . ' WHERE hdate = ?', [$hd])) fail('That date is already a holiday.');
-  ins('holidays', ['hdate' => $hd, 'reason' => $rs]); out(['ok' => true]);
+  ins('holidays', ['hdate' => $hd, 'reason' => $rs]);
+  $sent = 0;   // tell everyone straight away (Auto WhatsApp alerts → Holiday → "message everyone when a holiday is added")
+  if ($hd > today()) try { require_once __DIR__ . '/lib/alerts.php'; $c = alerts_cfg()['hol']; $w = att_cfg()['wa'];
+    if (!empty($c['on']) && !empty($c['announce']) && !empty($w['on']) && $w['token']) $sent = alert_hol_send(['hdate' => $hd, 'reason' => $rs], "📢 New holiday declared:
+
+"); } catch (Throwable $e) { /* never block saving */ }
+  out(['ok' => true, 'sent' => $sent]);
 
 case 'holiday_del':
   need_admin(); q('DELETE FROM ' . T('holidays') . ' WHERE id = ?', [(int) ($in['id'] ?? 0)]); out(['ok' => true]);

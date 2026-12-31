@@ -145,7 +145,7 @@ case 'att_alerts_save':
   $cur = alerts_cfg(); $new = [];
   foreach ($cur as $k => $v) {
     $x = (array) ($in['alerts'][$k] ?? []); $o = $v;
-    foreach (['on', 'auto', 'group', 'dm', 'month'] as $b) if (array_key_exists($b, $v)) $o[$b] = !empty($x[$b]) ? 1 : 0;
+    foreach (['on', 'auto', 'group', 'dm', 'month', 'announce'] as $b) if (array_key_exists($b, $v)) $o[$b] = !empty($x[$b]) ? 1 : 0;
     if (array_key_exists('times', $v)) $o['times'] = implode(', ', al_hm_list($x['times'] ?? ''));
     if (array_key_exists('time', $v)) $o['time'] = att_hm($x['time'] ?? '') ?: $v['time'];
     $o['users'] = array_values(array_unique(array_map('intval', (array) ($x['users'] ?? []))));
@@ -157,6 +157,16 @@ case 'att_alerts_save':
 case 'att_alerts_try':   // see the message now, or send it now
   need_admin(); require_once __DIR__ . '/alerts.php';
   $k = $in['kind'] ?? '';
+  if ($k === 'hol') {   // next declared holiday
+    $h = one('SELECT hdate, reason FROM ' . T('holidays') . ' WHERE hdate > ? ORDER BY hdate LIMIT 1', [today()]);
+    if (!$h) fail('No upcoming holiday declared. Add one under Holidays & lists.');
+    if (empty($in['send'])) out(['text' => "Reminder: tomorrow is a holiday.
+
+" . alert_hol_text($h), 'to' => array_merge(alert_targets('hol'), !empty(alerts_cfg()['hol']['dm']) ? ['+ ' . count(alert_hol_people()) . ' staff on their own WhatsApp'] : [])]);
+    out(['sent' => alert_hol_send($h, "Holiday notice:
+
+"), 'of' => count(alert_targets('hol')) + (!empty(alerts_cfg()['hol']['dm']) ? count(alert_hol_people()) : 0)]);
+  }
   $t = $k === 'att' ? alert_att_text() : ($k === 'rep' ? alert_rep_text() : ($k === 'sales' ? alert_sales_text(null, !empty(alerts_cfg()['sales']['month'])) : fail('Unknown alert.')));
   if (!$t) $t = $k === 'att' ? 'Nobody is tracked for attendance today (holiday, or attendance not started).' : 'Nobody owes a report today.';
   if (empty($in['send'])) out(['text' => $t, 'to' => alert_targets($k)]);

@@ -315,3 +315,7 @@ tr.c-done td{background:#effaf3}
 tr.c-done td:first-child{box-shadow:inset 4px 0 0 #16a34a}
 .pill.c-pill-on{background:#fef3c7;color:#92400e;font-size:11px}
 .pill.c-pill-done{background:#dcfce7;color:#166534;font-size:11px}
+tr.c-dnq td{background:#fee2e2 !important;color:#7f1d1d}
+tr.c-dnq td:first-child{box-shadow:inset 4px 0 0 #dc2626}
+tr.c-dnq:hover td{background:#fecaca !important}
+tr.c-dnq .sub{color:#991b1b}
