@@ -343,6 +343,10 @@ function migrate() {
     foreach (['project_id INT', 'gst_mode VARCHAR(10)', 'exp_account INT', 'journal_id INT'] as $c) db()->exec('ALTER TABLE ' . T('vendor_bills') . ' ADD COLUMN ' . $c);
     set_setting('schema_v', 47);
   }
+  if ($v < 48) {   // daily report not required for a person — from a date, optionally till a date
+    foreach (['rep_off_from DATE', 'rep_off_till DATE'] as $c) try { db()->exec('ALTER TABLE ' . T('users') . ' ADD COLUMN ' . $c); } catch (PDOException $e) { /* already there */ }
+    set_setting('schema_v', 48);
+  }
 }
 function create_cards_tables() {   // business cards read from photos (and contacts added by hand)
   $sqlite = (cfg()['driver'] ?? 'mysql') === 'sqlite';

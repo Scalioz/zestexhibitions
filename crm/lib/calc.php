@@ -82,12 +82,14 @@ function missing_days($user, $end) {
   $done = array_merge($done, array_column(all('SELECT adate FROM ' . T('activity') . ' WHERE user_id = ? AND adate BETWEEN ? AND ?', [$user['id'], $from, $end]), 'adate'));
   $out = [];
   for ($d = $from; $d <= $end; $d = date('Y-m-d', strtotime($d . ' +1 day'))) {
-    if (in_array((int) date('w', strtotime($d)), $off, true) || in_array($d, $hol, true) || in_array($d, $done, true)) continue;
+    if (in_array((int) date('w', strtotime($d)), $off, true) || in_array($d, $hol, true) || in_array($d, $done, true) || report_off($user, $d)) continue;
     $out[] = $d;
   }
   return $out;
 }
 
+// admin has stopped daily reports for this person on this day
+function report_off($u, $d) { $f = $u['rep_off_from'] ?? null; return $f && $d >= $f && (empty($u['rep_off_till']) || $d <= $u['rep_off_till']); }
 function is_working_day($d) {
   if (in_array((int) date('w', strtotime($d)), setting('weekly_off', [0]), true)) return false;
   return !val('SELECT COUNT(*) FROM ' . T('holidays') . ' WHERE hdate = ?', [$d]);

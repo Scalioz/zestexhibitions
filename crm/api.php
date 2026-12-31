@@ -953,7 +953,7 @@ case 'report_log':
   if ((strtotime($to) - strtotime($from)) / 86400 > 92) $from = date('Y-m-d', strtotime($to . ' -92 days'));
   $uw = "active = 1 AND role = 'employee'"; $up = [];
   if (!empty($in['user_id'])) { $uw .= ' AND id = ?'; $up[] = (int) $in['user_id']; }
-  $users = all('SELECT id, name, department, designation, joined_on FROM ' . T('users') . " WHERE $uw ORDER BY name", $up);
+  $users = all('SELECT id, name, department, designation, joined_on, rep_off_from, rep_off_till FROM ' . T('users') . " WHERE $uw ORDER BY name", $up);
   $rs = all('SELECT * FROM ' . T('reports') . ' WHERE rdate BETWEEN ? AND ?', [$from, $to]);
   $items = []; if ($rs) foreach (all('SELECT * FROM ' . T('report_items') . ' WHERE report_id IN (' . implode(',', array_map('intval', array_column($rs, 'id'))) . ') ORDER BY sl') as $it) $items[$it['report_id']][] = $it;
   $allItems = $items ? array_merge(...array_values($items)) : []; $fl = files_of('ritem', array_column($allItems, 'id'));
@@ -977,7 +977,7 @@ case 'report_log':
         $day['rows'][] = ['user' => $u, 'status' => 'work', 'leads' => $leadN[$u['id'] . '|' . $dd] ?? 0];
       } elseif (!$day['off'] && isset($lvd[$u['id'] . '|' . $dd])) {
         $day['rows'][] = ['user' => $u, 'status' => 'leave', 'leave' => $lvd[$u['id'] . '|' . $dd]];
-      } elseif (!$day['off'] && $dd >= $u['joined_on'] && $dd >= $track) {
+      } elseif (!$day['off'] && $dd >= $u['joined_on'] && $dd >= $track && !report_off($u, $dd)) {
         $day['rows'][] = ['user' => $u, 'status' => $dd === today() ? 'pending' : 'missing'];
       }
     }
@@ -1021,7 +1021,7 @@ case 'report_delete':  // admin only: in case an employee submitted wrong data a
 case 'users':
   need_admin();
   if (!empty($in['catalog'])) out(['sections' => GRANT_SECTIONS, 'pages' => array_map(fn($x) => $x[0], GRANT_PAGES)]);
-  out(['users' => array_map(fn($u) => $u + ['extra' => json_decode($u['extra_depts'] ?? '', true) ?: [], 'gmap' => (object) array_map('grant_norm', json_decode($u['grants'] ?? '', true) ?: []), 'gnow' => (object) user_grants($u)], all('SELECT id, name, email, role, designation, department, extra_depts, grants, phone, active, joined_on, shift_start, shift_end FROM ' . T('users') . ' ORDER BY active DESC, name'))]);
+  out(['users' => array_map(fn($u) => $u + ['extra' => json_decode($u['extra_depts'] ?? '', true) ?: [], 'gmap' => (object) array_map('grant_norm', json_decode($u['grants'] ?? '', true) ?: []), 'gnow' => (object) user_grants($u)], all('SELECT id, name, email, role, designation, department, extra_depts, grants, phone, active, joined_on, shift_start, shift_end, rep_off_from, rep_off_till FROM ' . T('users') . ' ORDER BY active DESC, name'))]);
 
 case 'audit_flag_save':   // auditor (or admin) flags an error in the books, with how to correct it
   if (!$AUDITOR && !$ADMIN) fail('Only the auditor can flag issues.', 403);
@@ -1079,6 +1079,11 @@ case 'user_save':
   $data['role'] = $role;
   if ($jo = d($in['joined_on'] ?? null)) $data['joined_on'] = $jo;
   if (isset($in['active'])) $data['active'] = $in['active'] ? 1 : 0;
+  if (array_key_exists('rep_off', $in)) {   // stop / restart daily reports for this person
+    if ($in['rep_off']) { $data['rep_off_from'] = d($in['rep_off_from'] ?? null) ?? today(); $data['rep_off_till'] = d($in['rep_off_till'] ?? null);
+      if ($data['rep_off_till'] && $data['rep_off_till'] < $data['rep_off_from']) fail('“Till” date is before the “From” date.'); }
+    else { $data['rep_off_from'] = null; $data['rep_off_till'] = null; }
+  }
   if (!empty($in['password'])) { if (strlen($in['password']) < 8) fail('Password must be at least 8 characters.'); $data['pass_hash'] = password_hash($in['password'], PASSWORD_DEFAULT); }
   upd('users', $id, $data);
   out(['ok' => true]);
