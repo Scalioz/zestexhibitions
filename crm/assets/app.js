@@ -518,12 +518,18 @@ routes.clients = async () => {
   ${kind !== 'all' && qv && !d.clients.length && n.all ? `<div class="inset" style="margin-bottom:10px">No match under <b>${KT.find(x => x[0] === kind)[1]}</b>, but ${n.all} match${n.all === 1 ? '' : 'es'} elsewhere — <button type="button" class="btn link" data-ckind="all">show all matches</button></div>` : ''}
   ${kind === 'none' ? `<p class="sub" style="margin:-2px 0 10px">These have no order yet — they are really contacts. They also appear in <a href="#contacts">Contacts</a>. Once an order is won for one, it moves to <b>Converted</b> by itself.</p>` : ''}
   ${d.capped ? `<p class="sub" style="margin:-2px 0 10px">Showing the first ${d.capped} — type in the search box to find others.</p>` : ''}
-  <div class="panel">${d.clients.length ? `<div class="tw"><table><tr><th>Company</th><th>Contact</th><th>City</th>${showOwner ? '<th>Handled by</th>' : ''}<th class="r">Won / orders</th><th class="r">Business</th><th class="r">Outstanding</th></tr>
+  ${kind === 'open' && mine.length ? `<div class="panel" id="bulklost" style="background:#fff7f7;border-color:#fecaca"><div class="row" style="gap:10px;align-items:flex-end;flex-wrap:wrap">
+    <div><b>Mark as lost</b><div class="sub">Tick clients below (or tick the box in the heading to select all on this list), then:</div></div>
+    <label class="f">Rejected by<select id="bl-by"><option value="client">Client</option><option value="us">Zest (we declined)</option></select></label>
+    <label class="f" style="min-width:220px">Reason *<select id="bl-reason"><option value="">Pick reason</option>${B.reasons.map(r => `<option>${esc(r.label)}</option>`).join('')}</select></label>
+    <label class="f" style="flex:1;min-width:180px">Note (optional)<input id="bl-note" placeholder="e.g. went with another fabricator"></label>
+    <button class="btn" id="bl-go" style="background:#b91c1c" disabled>Mark 0 as lost</button></div></div>` : ''}
+  <div class="panel">${d.clients.length ? `<div class="tw"><table><tr>${kind === 'open' && mine.length ? '<th style="width:30px"><input type="checkbox" id="bl-all" title="Select all on this list" style="width:auto"></th>' : ''}<th>Company</th><th>Contact</th><th>City</th>${showOwner ? '<th>Handled by</th>' : ''}<th class="r">Won / orders</th><th class="r">Business</th><th class="r">Outstanding</th></tr>
   ${d.clients.map(c => c.locked
-    ? `<tr class="locked${+c.dnq ? ' c-dnq' : ''}" title="Handled by ${esc(c.owner)} — only they and admin can open it" style="opacity:.75"><td><b>${esc(c.company)}</b> <span aria-label="locked">🔒</span>${cWork(c)}${+c.dnq ? '<div class="dnq">⛔ DO NOT QUOTE</div>' : ''}</td><td>${esc(c.person || '')}<div class="sub">${esc(c.designation || '')}</div></td><td>${esc(c.city || '')}</td><td>${esc(c.owner)}</td><td class="r sub">—</td><td class="r sub">—</td><td class="r sub">—</td></tr>`
-    : `<tr class="click ${+c.dnq ? 'c-dnq' : +c.ongoing ? 'c-ongoing' : +c.completed ? 'c-done' : ''}" data-go="client-${c.id}"><td><b>${esc(c.company)}</b>${cWork(c)}${+c.dnq ? '<div class="dnq">⛔ DO NOT QUOTE</div>' : ''}</td><td>${esc(c.person || '')}<div class="sub">${esc(c.designation || '')}</div></td><td>${esc(c.city || '')}</td>${showOwner ? `<td>${isAdmin() ? esc(c.owner) : '<b>You</b>'}</td>` : ''}<td class="r num">${c.won} / ${c.orders}</td><td class="r num">${inr(c.business)}</td>
+    ? `<tr class="locked${+c.dnq ? ' c-dnq' : ''}" title="Handled by ${esc(c.owner)} — only they and admin can open it" style="opacity:.75">${kind === 'open' && mine.length ? '<td></td>' : ''}<td><b>${esc(c.company)}</b> <span aria-label="locked">🔒</span>${cWork(c)}${+c.dnq ? '<div class="dnq">⛔ DO NOT QUOTE</div>' : ''}</td><td>${esc(c.person || '')}<div class="sub">${esc(c.designation || '')}</div></td><td>${esc(c.city || '')}</td><td>${esc(c.owner)}</td><td class="r sub">—</td><td class="r sub">—</td><td class="r sub">—</td></tr>`
+    : `<tr class="click ${+c.dnq ? 'c-dnq' : +c.ongoing ? 'c-ongoing' : +c.completed ? 'c-done' : ''}" data-go="client-${c.id}">${kind === 'open' && mine.length ? `<td><input type="checkbox" class="bl-c" value="${c.id}" style="width:auto"></td>` : ''}<td><b>${esc(c.company)}</b>${cWork(c)}${+c.dnq ? '<div class="dnq">⛔ DO NOT QUOTE</div>' : ''}</td><td>${esc(c.person || '')}<div class="sub">${esc(c.designation || '')}</div></td><td>${esc(c.city || '')}</td>${showOwner ? `<td>${isAdmin() ? esc(c.owner) : '<b>You</b>'}</td>` : ''}<td class="r num">${c.won} / ${c.orders}</td><td class="r num">${inr(c.business)}</td>
   <td class="r num">${+c.due > 0 ? `<b>${inr(c.due)}</b>` : inr(0)}</td></tr>`).join('')}
-  ${mine.length ? `<tr style="background:var(--navy,#14205a);color:#fff"><td colspan="${showOwner ? 4 : 3}" style="color:#fff"><b>Total</b> <span style="opacity:.8">· ${mine.length} client${mine.length === 1 ? '' : 's'} in this view</span>
+  ${mine.length ? `<tr style="background:var(--navy,#14205a);color:#fff"><td colspan="${(showOwner ? 4 : 3) + (kind === 'open' ? 1 : 0)}" style="color:#fff"><b>Total</b> <span style="opacity:.8">· ${mine.length} client${mine.length === 1 ? '' : 's'} in this view</span>
       <div style="opacity:.85;font-size:12px;margin-top:2px">Received so far: <b>${inr(tot.b - tot.o)}</b>${tot.b ? ` (${Math.round((tot.b - tot.o) / tot.b * 100)}%)` : ''}</div></td>
      <td class="r num" style="color:#fff">${mine.reduce((a, c) => a + (+c.won || 0), 0)} / ${mine.reduce((a, c) => a + (+c.orders || 0), 0)}</td>
      <td class="r num" style="color:#fff"><b>${inr(tot.b)}</b><div style="opacity:.8;font-size:11px">business</div></td><td class="r num" style="color:#ffd166"><b>${inr(tot.o)}</b><div style="opacity:.8;font-size:11px;color:#fff">outstanding</div></td></tr>` : ''}
@@ -531,6 +537,15 @@ routes.clients = async () => {
   if ($('#cown')) $('#cown').onchange = e => { C.cown = e.target.value; refresh(); };
   view().querySelectorAll('[data-cscope]').forEach(b => b.onclick = () => { C.cscope = b.dataset.cscope; refresh(); });
   view().querySelectorAll('[data-ckind]').forEach(b => b.onclick = () => { C.ckind = b.dataset.ckind; refresh(); });
+  if ($('#bl-go')) {   // bulk "mark as lost"
+    const boxes = () => [...view().querySelectorAll('.bl-c')], picked = () => boxes().filter(x => x.checked).map(x => +x.value);
+    const upd = () => { const n = picked().length; $('#bl-go').disabled = !n; $('#bl-go').textContent = `Mark ${n} as lost`; $('#bl-all').checked = !!n && n === boxes().length; };
+    boxes().forEach(x => x.onchange = upd); $('#bl-all').onchange = e => { boxes().forEach(x => { x.checked = e.target.checked; }); upd(); };
+    $('#bl-go').onclick = async () => { const ids = picked(), reason = $('#bl-reason').value; if (!reason) return toast('Pick a reason first.', true);
+      if (!confirm(`Mark the open orders (enquiry / quoted) of ${ids.length} client${ids.length > 1 ? 's' : ''} as LOST — rejected by ${$('#bl-by').value === 'us' ? 'Zest' : 'client'}, reason “${reason}”?\n\nWon and completed orders are not touched. Each order can still be reopened from its Quote tab.`)) return;
+      const r = await act(() => api('clients_mark_lost', { ids, reason, rejected_by: $('#bl-by').value, note: $('#bl-note').value })).catch(() => null);
+      if (r) { toast(`${r.orders} order${r.orders === 1 ? '' : 's'} of ${r.clients} client${r.clients === 1 ? '' : 's'} moved to Lost`); refresh(); } };
+  }
   view().querySelectorAll('tr.locked').forEach(r => r.onclick = () => toast(r.title, true));
   let t; $('#cq').oninput = e => { clearTimeout(t); t = setTimeout(() => { C.cq = e.target.value.trim(); refresh().then(() => { const i = $('#cq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 350); };
 };

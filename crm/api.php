@@ -42,7 +42,7 @@ $GRANTS = $ADMIN ? [] : user_grants($me);
 if (!$ADMIN && ($g = (string) ($in['_g'] ?? $_GET['_g'] ?? '')) !== '' && isset($GRANTS[$g], GRANT_PAGES[$g]) && (in_array($A, GRANT_PAGES[$g][1], true) || ($GRANTS[$g]['edit'] && in_array($A, GRANT_PAGES[$g][2], true)))) $ADMIN = true;
 $RECORDS = $ADMIN || in_array('records', $MODS, true);
 $ACC = $ADMIN || in_array('accounts', $MODS, true);
-$RECORD_ACTIONS = ['clients', 'client', 'client_save', 'dup', 'dnq', 'contact_add', 'contact_del', 'project_create', 'project', 'project_save',
+$RECORD_ACTIONS = ['clients', 'client', 'client_save', 'clients_mark_lost', 'dup', 'dnq', 'contact_add', 'contact_del', 'project_create', 'project', 'project_save',
   'child_add', 'child_update', 'child_del', 'vq_select', 'boq_save', 'boq_suggest'];
 $HANDOVER = !$RECORDS && array_intersect(['leads', 'calls'], $MODS) ? true : false;   // research / telecalling can add a new client and hand it to a sales person
 if (in_array($A, $RECORD_ACTIONS, true) && !$RECORDS && !($AUDITOR && in_array($A, ['project', 'client'], true)) && !($HANDOVER && ($A === 'dup' || ($A === 'client_save' && empty($in['id']))))) fail('Your department does not have access to client records.', 403);
@@ -464,6 +464,22 @@ case 'clients':
     unset($c);
   }
   out(['clients' => $cs, 'counts' => $counts, 'kind' => isset($kinds[$kind]) ? $kind : 'all', 'capped' => count($cs) >= $LIM ? $LIM : 0]);
+
+case 'clients_mark_lost':   // bulk: every open order (enquiry / quoted) of the chosen clients → rejected / lost
+  $ids = array_values(array_unique(array_map('intval', (array) ($in['ids'] ?? [])))); if (!$ids) fail('Tick at least one client.');
+  if (count($ids) > 500) fail('Too many at once — up to 500.');
+  $by = in_array($in['rejected_by'] ?? '', ['us', 'client'], true) ? $in['rejected_by'] : 'client';
+  $reason = s($in['reason'] ?? null, 160) ?? fail('Pick a reason.'); $note = s($in['note'] ?? null, 500);
+  $w = 'client_id IN (' . implode(',', $ids) . ") AND status IN ('enquiry','quoted')";
+  if (!$ADMIN) $w .= ' AND owner_id = ' . (int) $MID;   // sales: only their own
+  tx(); $n = 0; $cl = [];
+  foreach (all('SELECT * FROM ' . T('projects') . " WHERE $w") as $p) {
+    upd('projects', $p['id'], ['status' => 'rejected', 'rejected_by' => $by, 'reason' => $reason, 'rejection_note' => $note]);
+    ins('audit', ['user_id' => $MID, 'at' => now(), 'project_id' => $p['id'], 'kind' => 'order', 'entry_id' => $p['id'], 'action' => 'edit',
+      'before_json' => json_encode(['status' => $p['status']]), 'after_json' => json_encode(['status' => 'rejected', 'reason' => $reason, 'bulk' => 1])]);
+    $n++; $cl[$p['client_id']] = 1;
+  }
+  db()->commit(); out(['ok' => true, 'orders' => $n, 'clients' => count($cl)]);
 
 case 'client':
   $c = client_row($in['id'] ?? 0);
