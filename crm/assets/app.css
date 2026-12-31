@@ -309,3 +309,9 @@ table.boq input{min-width:0;width:100%;padding:6px 7px;font-size:13px}
 table.boq td{padding:4px 4px;vertical-align:top}
 table.boq .hint{font-size:11.5px;color:var(--ok);cursor:pointer;display:block;margin-top:2px;line-height:1.25}
 table.boq .hint.miss{color:var(--muted,#888);cursor:default}
+tr.c-ongoing td{background:#fff7e6}
+tr.c-ongoing td:first-child{box-shadow:inset 4px 0 0 #f59e0b}
+tr.c-done td{background:#effaf3}
+tr.c-done td:first-child{box-shadow:inset 4px 0 0 #16a34a}
+.pill.c-pill-on{background:#fef3c7;color:#92400e;font-size:11px}
+.pill.c-pill-done{background:#dcfce7;color:#166534;font-size:11px}
