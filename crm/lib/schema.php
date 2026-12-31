@@ -347,6 +347,19 @@ function migrate() {
     foreach (['rep_off_from DATE', 'rep_off_till DATE'] as $c) try { db()->exec('ALTER TABLE ' . T('users') . ' ADD COLUMN ' . $c); } catch (PDOException $e) { /* already there */ }
     set_setting('schema_v', 48);
   }
+  if ($v < 49) {   // commercial interior orders: BOQ, rate memory per city, payment plan, commissions
+    $sqlite = (cfg()['driver'] ?? 'mysql') === 'sqlite';
+    $PK = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT UNSIGNED AUTO_INCREMENT PRIMARY KEY';
+    $E = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+    $M = 'DECIMAL(14,2)';
+    foreach (["kind VARCHAR(10) NOT NULL DEFAULT 'expo'", 'site_address VARCHAR(300)', 'scope VARCHAR(40)', 'area_sqft DECIMAL(10,2)', 'completed_on DATE', 'boq_markup DECIMAL(6,2)'] as $c)
+      try { db()->exec('ALTER TABLE ' . T('projects') . ' ADD COLUMN ' . $c); } catch (PDOException $e) { /* already there */ }
+    db()->exec('CREATE TABLE IF NOT EXISTS ' . T('boq_items') . " (id $PK, project_id INT NOT NULL, sl INT NOT NULL DEFAULT 0, section VARCHAR(80), item VARCHAR(300) NOT NULL, spec VARCHAR(300), unit VARCHAR(20), qty DECIMAL(12,3) NOT NULL DEFAULT 0, rate $M NOT NULL DEFAULT 0, sell $M NOT NULL DEFAULT 0)$E");
+    db()->exec('CREATE TABLE IF NOT EXISTS ' . T('rate_book') . " (id $PK, project_id INT, ikey VARCHAR(200) NOT NULL, item VARCHAR(300) NOT NULL, unit VARCHAR(20), city VARCHAR(80), rate $M NOT NULL, rdate DATE NOT NULL)$E");
+    db()->exec('CREATE TABLE IF NOT EXISTS ' . T('pay_stages') . " (id $PK, project_id INT NOT NULL, label VARCHAR(160) NOT NULL, pct DECIMAL(6,2), amount $M, trigger_note VARCHAR(200), due_date DATE, reached_on DATE)$E");
+    db()->exec('CREATE TABLE IF NOT EXISTS ' . T('commissions') . " (id $PK, project_id INT NOT NULL, person VARCHAR(160) NOT NULL, role VARCHAR(60), amount $M NOT NULL, note VARCHAR(300), paid_on DATE, mode VARCHAR(20))$E");
+    set_setting('schema_v', 49);
+  }
 }
 function create_cards_tables() {   // business cards read from photos (and contacts added by hand)
   $sqlite = (cfg()['driver'] ?? 'mysql') === 'sqlite';

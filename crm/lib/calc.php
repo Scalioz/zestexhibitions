@@ -24,8 +24,9 @@ function project_bill($p, $extras, $pay, $vpay, $exp, $loss) {
     'received' => $rec, 'balance' => round($total - $rec, 2),
     'vendor_paid' => $vend, 'expenses' => $e, 'losses' => $l,
     'vendor_gst_credit' => round((float) ($p['vgst_credit'] ?? 0), 2),   // shown for info only — never part of profit
-    // profit = order value without GST − (vendor cost + project expenses) − losses. No GST, no round-off.
-    'profit' => round($base + $ext - $vend - $e - $l, 2),
+    'commissions' => $cm = round((float) ($p['comm_total'] ?? 0), 2),
+    // profit = order value without GST − (vendor cost + project expenses + commissions) − losses. No GST, no round-off.
+    'profit' => round($base + $ext - $vend - $e - $cm - $l, 2),
     'gst_received' => $total > 0 ? round($rec * $gst / $total, 2) : 0,
   ];
 }
@@ -41,7 +42,8 @@ function bills_for($projects) {
     return $g;
   };
   $vg = []; foreach (all('SELECT project_id, SUM(gst) AS g FROM ' . T('vendor_bills') . " WHERE project_id IN ($in) AND journal_id IS NOT NULL AND deleted_at IS NULL GROUP BY project_id") as $r) $vg[$r['project_id']] = $r['g'];
-  foreach ($projects as &$pp) $pp['vgst_credit'] = $vg[$pp['id']] ?? 0; unset($pp);
+  $cmt = []; try { foreach (all('SELECT project_id, SUM(amount) AS a FROM ' . T('commissions') . " WHERE project_id IN ($in) GROUP BY project_id") as $r) $cmt[$r['project_id']] = $r['a']; } catch (PDOException $e) { /* before migration */ }
+  foreach ($projects as &$pp) { $pp['vgst_credit'] = $vg[$pp['id']] ?? 0; $pp['comm_total'] = $cmt[$pp['id']] ?? 0; } unset($pp);
   $ex = $grp('extras'); $pa = $grp('client_payments'); $vp = $grp('vendor_payments'); $es = $grp('expenses'); $lo = $grp('losses');
   $out = [];
   foreach ($projects as $p) {

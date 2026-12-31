@@ -43,7 +43,7 @@ if (!$ADMIN && ($g = (string) ($in['_g'] ?? $_GET['_g'] ?? '')) !== '' && isset(
 $RECORDS = $ADMIN || in_array('records', $MODS, true);
 $ACC = $ADMIN || in_array('accounts', $MODS, true);
 $RECORD_ACTIONS = ['clients', 'client', 'client_save', 'dup', 'dnq', 'contact_add', 'contact_del', 'project_create', 'project', 'project_save',
-  'child_add', 'child_update', 'child_del', 'vq_select'];
+  'child_add', 'child_update', 'child_del', 'vq_select', 'boq_save', 'boq_suggest'];
 $HANDOVER = !$RECORDS && array_intersect(['leads', 'calls'], $MODS) ? true : false;   // research / telecalling can add a new client and hand it to a sales person
 if (in_array($A, $RECORD_ACTIONS, true) && !$RECORDS && !($AUDITOR && in_array($A, ['project', 'client'], true)) && !($HANDOVER && ($A === 'dup' || ($A === 'client_save' && empty($in['id']))))) fail('Your department does not have access to client records.', 403);
 if ($A === 'upload' && !$RECORDS && !in_array($in['entity'] ?? '', ['ritem', 'final', 'wd', 'claim', 'voucher'], true)) fail('Your department does not have access to client records.', 403);
@@ -91,7 +91,48 @@ function visible_projects($where = '1=1', $p = []) {
   if (!$ADMIN) { $where .= ' AND p.owner_id = ?'; $p[] = $MID; }
   return all('SELECT p.*, c.company FROM ' . T('projects') . ' p JOIN ' . T('clients') . " c ON c.id = p.client_id WHERE $where ORDER BY COALESCE(p.start_date, p.created_at) DESC", $p);
 }
+// ---- interior BOQ: city cost index + rate memory ----
+// Location factor like the CPWD cost index: Delhi = 100. A rate seen in one city is scaled by (target index / source index).
+const CITY_INDEX_DEFAULT = ['delhi' => 100, 'new delhi' => 100, 'noida' => 97, 'greater noida' => 95, 'gurugram' => 102, 'gurgaon' => 102, 'faridabad' => 96, 'ghaziabad' => 96,
+  'mumbai' => 112, 'navi mumbai' => 106, 'thane' => 106, 'pune' => 101, 'bengaluru' => 106, 'bangalore' => 106, 'chennai' => 101, 'hyderabad' => 100, 'kolkata' => 96,
+  'ahmedabad' => 94, 'surat' => 93, 'vadodara' => 92, 'jaipur' => 91, 'lucknow' => 90, 'chandigarh' => 96, 'mohali' => 95, 'kochi' => 99, 'coimbatore' => 94, 'goa' => 104,
+  'indore' => 90, 'bhopal' => 89, 'nagpur' => 90, 'nashik' => 92, 'bhubaneswar' => 90, 'patna' => 88, 'dehradun' => 93, 'visakhapatnam' => 93, 'vijayawada' => 92, 'mysuru' => 95, 'mangaluru' => 96,
+  'raipur' => 88, 'ranchi' => 88, 'guwahati' => 97, 'ludhiana' => 92, 'amritsar' => 91, 'kanpur' => 88, 'varanasi' => 87, 'agra' => 88, 'madurai' => 92, 'trivandrum' => 97, 'thiruvananthapuram' => 97, 'other' => 95];
+function city_norm($c) { $c = strtolower(trim(preg_replace('/\s+/', ' ', (string) $c))); $c = trim(explode(',', $c)[0]); return $c; }
+function city_index_map() { return array_merge(CITY_INDEX_DEFAULT, setting('city_index', [])); }
+function city_index($c) { $m = city_index_map(); $c = city_norm($c); return (float) ($m[$c] ?? $m['other'] ?? 95); }
+function boq_key($item, $unit) {   // wording-insensitive key: lower case, numbers split from letters, filler words dropped, words sorted
+  static $stop = ['x', 'mm', 'with', 'and', 'of', 'the', 'for', 'in', 'on', 'a', 'an', 'to', 'including', 'incl', 'etc', 'providing', 'fixing', 'supply', 'supplying', 'complete', 'as', 'per', 'required', 'approved', 'make', 'type', 'thick', 'thk'];
+  $t = strtolower((string) $item); $t = preg_replace('/(\d)\s*[x\*×]\s*(\d)/u', '$1 $2', $t); $t = preg_replace('/([a-z])(\d)|(\d)([a-z])/', '$1$3 $2$4', $t);
+  $w = array_values(array_unique(array_diff(preg_split('/\s+/', trim(preg_replace('/[^a-z0-9]+/', ' ', $t))), $stop, ['']))); sort($w);
+  return substr(implode(' ', $w) . '|' . strtolower(trim((string) $unit)), 0, 200); }
+function boq_rate_for($item, $unit, $city, $skipPid = 0) {
+  $item = trim($item); if ($item === '') return null;
+  $key = boq_key($item, $unit); $u = strtolower(trim($unit)); $city = city_norm($city); $tIdx = city_index($city);
+  $rows = all('SELECT ikey, item, unit, city, rate, rdate FROM ' . T('rate_book') . ' WHERE (project_id IS NULL OR project_id <> ?) ORDER BY rdate DESC, id DESC LIMIT 4000', [$skipPid]);
+  $words = fn($k) => array_filter(explode(' ', explode('|', $k)[0]));
+  $mine = $words($key); $match = [];
+  foreach ($rows as $r) {
+    if ($r['ikey'] === $key) { $match[] = $r + ['sim' => 1]; continue; }
+    if (strtolower(trim((string) $r['unit'])) !== $u || !$mine) continue;   // similar wording, same unit
+    $o = $words($r['ikey']); $j = count(array_intersect(array_unique($mine), array_unique($o))) / max(1, count(array_unique(array_merge($mine, $o))));
+    if ($j >= 0.6) $match[] = $r + ['sim' => $j];
+  }
+  if (!$match) return null;
+  $med = function ($a) { sort($a); $n = count($a); return $n % 2 ? $a[intdiv($n, 2)] : ($a[$n / 2 - 1] + $a[$n / 2]) / 2; };
+  $same = array_slice(array_values(array_filter($match, fn($r) => $r['city'] === $city)), 0, 5);
+  if ($same) return ['rate' => round($med(array_column($same, 'rate')), 2), 'basis' => 'Past orders in ' . ucwords($city) . ' (' . count($same) . ')', 'last' => $same[0]['rdate'], 'similar' => $same[0]['ikey'] !== $key ? $same[0]['item'] : null];
+  $adj = array_map(fn($r) => (float) $r['rate'] * $tIdx / city_index($r['city']), array_slice($match, 0, 8));
+  $cs = array_unique(array_map(fn($r) => ucwords($r['city']), array_slice($match, 0, 8)));
+  return ['rate' => round($med($adj), 2), 'basis' => 'From ' . implode(', ', array_slice($cs, 0, 3)) . ' adjusted to ' . ucwords($city ?: 'other') . ' (index ' . num_s($tIdx) . ')', 'last' => $match[0]['rdate'], 'similar' => $match[0]['ikey'] !== $key ? $match[0]['item'] : null];
+}
+function num_s($v) { return rtrim(rtrim(number_format((float) $v, 1, '.', ''), '0'), '.'); }
+
 function create_project($clientId, $ownerId, $in) {
+  if (($in['kind'] ?? '') === 'interior')   // commercial interior order
+    return ins('projects', ['client_id' => $clientId, 'owner_id' => (int) $ownerId, 'kind' => 'interior', 'expo' => s($in['expo'] ?? null, 200), 'location' => s($in['location'] ?? null),
+      'site_address' => s($in['site_address'] ?? null, 300), 'scope' => s($in['scope'] ?? null, 40), 'area_sqft' => n($in['area_sqft'] ?? null),
+      'start_date' => d($in['start_date'] ?? null), 'end_date' => d($in['end_date'] ?? null), 'status' => 'enquiry', 'gst_rate' => 18, 'boq_markup' => 25, 'created_at' => now()]);
   $st = s($in['space_type'] ?? null); if (!in_array($st, ['Bare space', 'Shell scheme'], true)) $st = null;
   try { expo_remember($in['expo'] ?? null, $in['location'] ?? null, $in['start_date'] ?? null, $in['end_date'] ?? null); } catch (Throwable $e) {}
   return ins('projects', ['client_id' => $clientId, 'owner_id' => (int) $ownerId, 'expo' => s($in['expo'] ?? null, 200), 'location' => s($in['location'] ?? null),
@@ -139,11 +180,14 @@ $KINDS = [
   'vpayment' => ['vendor_payments', ['vendor_id' => 'i', 'pdate' => 'd', 'amount' => 'n', 'mode' => 's', 'reference' => 's', 'purpose' => 's', 'note' => 's'], ['vendor_id', 'pdate', 'amount', 'purpose']],
   'expense' => ['expenses', ['edate' => 'd', 'category' => 's', 'description' => 's', 'amount' => 'n'], ['edate', 'category', 'amount']],
   'loss' => ['losses', ['ldate' => 'd', 'ltype' => 's', 'note' => 's', 'amount' => 'n'], ['ldate', 'ltype', 'amount']],
+  'stage' => ['pay_stages', ['label' => 's', 'pct' => 'n', 'amount' => 'n', 'trigger_note' => 's', 'due_date' => 'd', 'reached_on' => 'd'], ['label']],   // interior payment plan
+  'commission' => ['commissions', ['person' => 's', 'role' => 's', 'amount' => 'n', 'note' => 's', 'paid_on' => 'd', 'mode' => 's'], ['person', 'amount']],
 ];
 $ADMIN_DELETE_ONLY = ['payment', 'vpayment'];
 $PROJECT_FIELDS = ['expo' => 's', 'location' => 's', 'start_date' => 'd', 'end_date' => 'd', 'area_sqm' => 'n', 'space_type' => 's', 'sides_open' => 'i', 'stall_no' => 's',
   'designed_by' => 's', 'assigned_on' => 'd', 'design_approved_by' => 's', 'status' => 's', 'offered' => 'n', 'agreed' => 'n', 'disc_val' => 'n', 'disc_type' => 's', 'round_to' => 'i',
-  'gst_rate' => 'n', 'gst_on' => 'n', 'approved_by' => 's', 'invoice_no' => 's', 'invoice_date' => 'd', 'rejected_by' => 's', 'reason' => 's', 'rejection_note' => 's', 'vendor_settled' => 'i'];
+  'gst_rate' => 'n', 'gst_on' => 'n', 'approved_by' => 's', 'invoice_no' => 's', 'invoice_date' => 'd', 'rejected_by' => 's', 'reason' => 's', 'rejection_note' => 's', 'vendor_settled' => 'i',
+  'site_address' => 's', 'scope' => 's', 'area_sqft' => 'n', 'completed_on' => 'd', 'boq_markup' => 'n'];
 $CLIENT_FIELDS = ['company', 'email', 'phone', 'person', 'designation', 'location', 'city', 'gst_no', 'notes'];
 function clean($type, $v) { return match ($type) { 'd' => d($v), 'n' => n($v), 'i' => ($v === null || $v === '') ? null : (int) $v, default => s($v) }; }
 
@@ -244,6 +288,7 @@ case 'home':
   if ($to) { $w .= ' AND COALESCE(p.start_date, DATE(p.created_at)) <= ?'; $prm[] = $to; }
   $who = (int) ($in['owner_id'] ?? 0);   // one sales person's business only
   if ($who) { $w .= ' AND p.owner_id = ?'; $prm[] = $who; }
+  if (in_array($in['kind'] ?? '', ['expo', 'interior'], true)) { $w .= " AND COALESCE(p.kind, 'expo') = ?"; $prm[] = $in['kind']; }   // expo stalls / interiors only
   $ps = visible_projects($w, $prm); $b = bills_for($ps);
   $won = array_values(array_filter($ps, fn($p) => is_won($p['status'])));
   $lost = array_values(array_filter($ps, fn($p) => $p['status'] === 'rejected'));
@@ -284,7 +329,7 @@ case 'home':
   $det = ['orders' => [], 'pays' => [], 'vpays' => [], 'exps' => []];
   foreach ($ps as $p) { $x = $b[$p['id']]; $det['orders'][] = ['id' => (int) $p['id'], 'company' => $p['company'], 'expo' => $p['expo'], 'start_date' => $p['start_date'], 'status' => $p['status'], 'owner' => $um[$p['owner_id']] ?? '—',
     'total' => $x['total'], 'received' => $x['received'], 'balance' => $x['balance'], 'gst' => $x['gst'], 'gst_received' => $x['gst_received'], 'vendor_paid' => $x['vendor_paid'], 'expenses' => $x['expenses'], 'losses' => $x['losses'], 'profit' => $x['profit'],
-    'offered' => (float) $p['offered'], 'reason' => $p['reason'], 'rejected_by' => $p['rejected_by'], 'note' => $p['rejection_note'] ?? '']; }
+    'kind' => $p['kind'] ?? 'expo', 'commissions' => $x['commissions'] ?? 0, 'offered' => (float) $p['offered'], 'reason' => $p['reason'], 'rejected_by' => $p['rejected_by'], 'note' => $p['rejection_note'] ?? '']; }
   if ($ps) {
     $in_ids = implode(',', array_map('intval', array_column($ps, 'id'))); $pn = array_column($det['orders'], null, 'id');
     $lab = fn($r) => ['project_id' => (int) $r['project_id'], 'company' => $pn[$r['project_id']]['company'] ?? '', 'expo' => $pn[$r['project_id']]['expo'] ?? '', 'owner' => $pn[$r['project_id']]['owner'] ?? ''];
@@ -296,6 +341,8 @@ case 'home':
   }
   out([
     'captured' => $sumk($won, 'total'), 'captured_n' => count($won),
+    'split' => ['expo' => $sumk(array_filter($won, fn($p) => ($p['kind'] ?? 'expo') !== 'interior'), 'total'), 'interior' => $sumk(array_filter($won, fn($p) => ($p['kind'] ?? 'expo') === 'interior'), 'total'),
+      'expo_profit' => $sumk(array_filter($won, fn($p) => ($p['kind'] ?? 'expo') !== 'interior'), 'profit'), 'interior_profit' => $sumk(array_filter($won, fn($p) => ($p['kind'] ?? 'expo') === 'interior'), 'profit')],
     'missed' => array_sum(array_map(fn($p) => (float) $p['offered'], $lost)), 'missed_n' => count($lost),
     'received' => $sumk($ps, 'received'), 'outstanding' => $sumk($won, 'balance'),
     'gst_billed' => $sumk($won, 'gst'), 'gst_received' => $sumk($ps, 'gst_received'),
@@ -698,9 +745,40 @@ case 'contact_del':
   out(['ok' => true]);
 
 // ----- PROJECTS (expo orders) -----
+case 'boq_save':   // interior: save the whole BOQ (lines replace the old ones); rates go into the city rate memory
+  $p = project_row($in['project_id'] ?? 0);
+  if (($p['kind'] ?? '') !== 'interior') fail('BOQ is for interior orders.');
+  $lines = is_array($in['lines'] ?? null) ? $in['lines'] : [];
+  tx();
+  q('DELETE FROM ' . T('boq_items') . ' WHERE project_id = ?', [$p['id']]);
+  q('DELETE FROM ' . T('rate_book') . ' WHERE project_id = ?', [$p['id']]);
+  $sl = 0; $city = city_norm($p['location']);
+  foreach ($lines as $l) {
+    $item = s($l['item'] ?? null, 300); if (!$item) continue;
+    $row = ['project_id' => $p['id'], 'sl' => ++$sl, 'section' => s($l['section'] ?? null, 80), 'item' => $item, 'spec' => s($l['spec'] ?? null, 300), 'unit' => s($l['unit'] ?? null, 20),
+      'qty' => round(max(0, (float) ($l['qty'] ?? 0)), 3), 'rate' => round(max(0, (float) ($l['rate'] ?? 0)), 2), 'sell' => round(max(0, (float) ($l['sell'] ?? 0)), 2)];
+    ins('boq_items', $row);
+    if ($row['rate'] > 0 && $city) ins('rate_book', ['project_id' => $p['id'], 'ikey' => boq_key($item, $row['unit']), 'item' => $item, 'unit' => $row['unit'], 'city' => $city, 'rate' => $row['rate'], 'rdate' => today()]);
+  }
+  if (isset($in['markup'])) upd('projects', $p['id'], ['boq_markup' => round((float) $in['markup'], 2)]);
+  db()->commit(); out(['ok' => true, 'count' => $sl]);
+
+case 'boq_suggest':   // interior: suggested cost rates for BOQ lines, from past orders in this city or similar cities
+  $p = project_row($in['project_id'] ?? 0);
+  $out = []; foreach (array_slice((array) ($in['items'] ?? []), 0, 300) as $i => $it) $out[$i] = boq_rate_for((string) ($it['item'] ?? ''), (string) ($it['unit'] ?? ''), $p['location'], (int) $p['id']);
+  out(['rates' => $out, 'city' => city_norm($p['location']), 'index' => city_index($p['location'])]);
+
+case 'city_index_get':
+  out(['index' => city_index_map(), 'default' => CITY_INDEX_DEFAULT]);
+
+case 'city_index_save':   // admin: cost index per city (Delhi = 100)
+  need_admin();
+  $m = []; foreach ((array) ($in['index'] ?? []) as $c => $v) { $c = city_norm($c); $v = (float) $v; if ($c && $v > 20 && $v < 300) $m[$c] = round($v, 1); }
+  set_setting('city_index', $m); out(['ok' => true]);
+
 case 'project_create':
   $c = client_row($in['client_id'] ?? 0);
-  if (!s($in['expo'] ?? null)) fail('Enter the expo name.');
+  if (!s($in['expo'] ?? null)) fail(($in['kind'] ?? '') === 'interior' ? 'Enter the project name.' : 'Enter the expo name.');
   out(['id' => create_project($c['id'], (int) $c['owner_id'], $in)]);
 
 case 'project_del':   // remove an order entered by mistake — only while no money has been recorded against it
@@ -731,6 +809,8 @@ case 'project':
   $p['vpayments'] = $tb('vendor_payments', 'pdate, id');
   $p['expenses'] = $tb('expenses', 'edate, id');
   $p['losses'] = $tb('losses', 'ldate, id');
+  $p['commissions'] = $tb('commissions', 'id'); $p['comm_total'] = array_sum(array_column($p['commissions'], 'amount'));
+  if (($p['kind'] ?? 'expo') === 'interior') { $p['boq'] = $tb('boq_items', 'sl, id'); $p['stages'] = $tb('pay_stages', 'id'); $p['city_idx'] = city_index($p['location']); }
   foreach (['vquotes', 'vpayments'] as $k) foreach ($p[$k] as &$r) { $r['vendor'] = $vn[$r['vendor_id']] ?? '—'; } unset($r);
   $p['files'] = [
     'floor' => files_of('floor', [$id])[$id] ?? [], 'pbrief' => files_of('pbrief', [$id])[$id] ?? [], 'final' => files_of('final', [$id])[$id] ?? [], 'wd' => files_of('wd', [$id])[$id] ?? [],
@@ -773,7 +853,7 @@ case 'project_save':
     try { db()->exec('ALTER TABLE ' . T('projects') . ' ADD COLUMN won_on DATE'); } catch (PDOException $e2) {}
     try { upd('projects', $p['id'], $data); } catch (PDOException $e3) { unset($data['won_on']); upd('projects', $p['id'], $data); }
   }
-  if (array_intersect(['expo', 'location', 'start_date', 'end_date'], array_keys($data))) { $np = $data + $p; try { expo_remember($np['expo'], $np['location'], $np['start_date'], $np['end_date']); } catch (Throwable $e) {} }
+  if (($p['kind'] ?? 'expo') !== 'interior' && array_intersect(['expo', 'location', 'start_date', 'end_date'], array_keys($data))) { $np = $data + $p; try { expo_remember($np['expo'], $np['location'], $np['start_date'], $np['end_date']); } catch (Throwable $e) {} }
   out(['ok' => true]);
 
 case 'child_add':
