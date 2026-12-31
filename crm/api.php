@@ -441,9 +441,10 @@ case 'clients':
   $P = T('projects'); $WON = "(SELECT COUNT(*) FROM $P p WHERE p.client_id = c.id AND p.status IN ('won','completed'))"; $ORD = "(SELECT COUNT(*) FROM $P p WHERE p.client_id = c.id)";
   $LIVE = "(SELECT COUNT(*) FROM $P p WHERE p.client_id = c.id AND p.status NOT IN ('won','completed','rejected'))";   // enquiry / quoted still open
   // lost = had orders, every one of them rejected
-  $kinds = ['won' => "$WON > 0", 'open' => "$WON = 0 AND $LIVE > 0", 'lost' => "$ORD > 0 AND $WON = 0 AND $LIVE = 0", 'none' => "$ORD = 0"];
+  $kinds = ['won' => "$WON > 0", 'open' => "$LIVE > 0", 'lost' => "$ORD > 0 AND $WON = 0 AND $LIVE = 0", 'none' => "$ORD = 0"];
   $counts = ['all' => 0, 'won' => 0, 'open' => 0, 'lost' => 0, 'none' => 0];
-  if (empty($in['dnq'])) foreach (all("SELECT CASE WHEN $WON > 0 THEN 'won' WHEN $LIVE > 0 THEN 'open' WHEN $ORD > 0 THEN 'lost' ELSE 'none' END AS k, COUNT(*) AS n FROM " . T('clients') . " c WHERE $w GROUP BY 1", $p) as $r) { $counts[$r['k']] = (int) $r['n']; $counts['all'] += (int) $r['n']; }
+  if (empty($in['dnq'])) { $r = one('SELECT COUNT(*) AS n_all, ' . implode(', ', array_map(fn($k, $cond) => "SUM(CASE WHEN $cond THEN 1 ELSE 0 END) AS n_$k", array_keys($kinds), $kinds)) . ' FROM ' . T('clients') . " c WHERE $w", $p);
+    foreach ($counts as $k => $_) $counts[$k] = (int) ($r["n_$k"] ?? 0); }   // a client with a won order AND an open quote shows under both Converted and In talks
   $kind = $in['kind'] ?? 'all'; $kw = isset($kinds[$kind]) && empty($in['dnq']) ? " AND {$kinds[$kind]}" : '';
   $LIM = 1500;
   $cs = all('SELECT c.id, c.company, c.person, c.designation, c.city, c.email, c.phone, c.owner_id, c.dnq, c.dnq_reason, c.dnq_note, c.dnq_on, c.dnq_by FROM ' . T('clients') . " c WHERE $w$kw ORDER BY c.company LIMIT $LIM", $p);
